@@ -123,12 +123,12 @@ Two things to watch when you make this move:
 
 **Binding the backend.** Older V2 code often also passes `backend=` or `session=` to the
 constructor, or a backend **name string** rather than a backend object. Converting those to
-`mode=` is a separate older-form fixup, documented in the the `execution-mode` section of
+`mode=` is a separate older-form fixup, documented in the `execution-mode` section of
 [`migrate-non-primitive-apis.md`](migrate-non-primitive-apis.md).
 
 **Going client-side.** After this guide, continue with
 [Migrate from server-side to client-side Sampler and Estimator](https://quantum.cloud.ibm.com/docs/guides/migrate-to-client-side-primitives) for the
-Executor-backed `SamplerV2` / `EstimatorV2`.
+Executor-backed `Sampler` / `Estimator`.
 
 **Coming from V1 primitives.** If your code still uses V1 (`quasi_dists`, `.values`, parallel-list `run()`), start at
 [`migrate-v1-to-client-side-primitives.md`](migrate-v1-to-client-side-primitives.md) instead —

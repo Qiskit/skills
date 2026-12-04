@@ -2,7 +2,7 @@
 
 This guide walks you through migrating code that still uses the original **V1 primitives** —
 `Sampler` and `Estimator` with the pre-PUB interface — all the way to the new **client-side**
-(Executor-backed) `SamplerV2` / `EstimatorV2` introduced in `qiskit-ibm-runtime` version 0.50.0. It covers the
+(Executor-backed) V2 `Sampler` / `Estimator` introduced in `qiskit-ibm-runtime` version 0.50.0. It covers the
 **IBM Quantum** V1 primitives only. If
 your code uses the Qiskit reference implementation of V1 primitives
 (`from qiskit.primitives import Sampler, Estimator`), refer to the
@@ -43,18 +43,20 @@ In addition to the interface changes, IBM Quantum's implementation of V2 primiti
 
 - To reduce the total job execution time, V2 primitives only accept circuits and observables expressed in the instructions the target QPU (quantum processing unit) supports — known as instruction set architecture (ISA) circuits and observables.
 
-- `SamplerV2` is pared back to its core task: sampling the output registers of a circuit. It returns
+- The V2 Sampler is pared back to its core task: sampling the output registers of a circuit. It returns
 the raw per-shot measurements (no quasi-probability weights), separated by the output register
 names the circuit defines.
 
-- `EstimatorV2` keeps `resilience_level` as the single knob for how much error resilience to apply,
+- The V2 Estimator keeps `resilience_level` as the single knob for how much error resilience to apply,
 and adds the flexibility to turn individual error mitigation and suppression methods on or off and
 tune them to your needs.
 
-Starting in `qiskit-ibm-runtime` 0.50.0, `SamplerV2` and `EstimatorV2` are themselves
+Starting in `qiskit-ibm-runtime` 0.50.0, the V2 Sampler and Estimator are themselves
 re-implemented on the **client side** on top of the Executor primitive, giving you a white-box
-view of what runs. That release also **deprecates** the server-side `SamplerV2` / `EstimatorV2`
-classes in favor of the client-side ones, so they are the destination to target.
+view of what runs. That release also **deprecates** the server-side V2 classes in favor of the
+client-side ones, so they are the destination to target. In 0.52.0 the top-level
+`qiskit_ibm_runtime` names were switched over to the client-side classes (see
+[Update your imports](#update-your-imports)).
 
 This guide takes you from the V1 interface directly to those client-side V2 primitives.
 
@@ -89,7 +91,7 @@ sections below carry it the rest of the way to client-side V2.
 
 | Legacy form (introduced → removed) | What to do |
 | ---------------------------------- | ---------- |
-| `IBMSampler` / `IBMEstimator` factory classes — `IBMSampler(service=..., backend=...)` returning a callable factory (0.2.0 → removed in 0.5.0 / 0.6.0) | Replace with `Sampler` / `Estimator`, which this guide then migrates to `SamplerV2` / `EstimatorV2`. |
+| `IBMSampler` / `IBMEstimator` factory classes — `IBMSampler(service=..., backend=...)` returning a callable factory (0.2.0 → removed in 0.5.0 / 0.6.0) | Replace with `Sampler` / `Estimator`, which this guide then migrates to the client-side V2 primitives. |
 | `IBMRuntimeService` (renamed in 0.4.0 → removed in 0.6.0) | Use `QiskitRuntimeService`. |
 | `auth=` on the service constructor (replaced by `channel=` in 0.3.0) | Use `channel=`. On a current runtime, prefer `channel="ibm_quantum_platform"` — the old `channel="ibm_quantum"` value was removed in 0.42.0, and while `channel="ibm_cloud"` still works, `ibm_quantum_platform` is the preferred value. |
 | Inputs passed to the **constructor** and the primitive used as a **context manager** — `with Estimator(circuits=[qc], observables=..., parameters=..., service=...) as estimator:` (deprecated 0.7.0rc1 → removed 0.9.4) | Move circuits / observables / parameter values out of the constructor and into `run()` (then into PUBs, per [From parallel lists to PUBs](#from-parallel-lists-to-pubs-the-run-interface)). Drop `service=` — it no longer exists. |
@@ -119,10 +121,22 @@ from qiskit_ibm_runtime.executor_sampler import Sampler
 from qiskit_ibm_runtime.executor_estimator import Estimator
 ```
 
-Avoid `from qiskit_ibm_runtime import SamplerV2, EstimatorV2` for now. Today that top-level form
-resolves to the *server-side* V2 implementation, not the client-side one. It will resolve to the
-client-side implementation in a future release, at which point the explicit module imports above
-become optional.
+The explicit `executor_sampler` / `executor_estimator` imports give you the client-side primitives
+on every release from 0.50.0 on, so this guide uses them throughout. Each module also exports a
+`V2`-suffixed alias of the same class (`executor_sampler.SamplerV2` is `executor_sampler.Sampler`),
+so either name works after that import. The code examples use `Sampler` / `Estimator`.
+
+What the **top-level** names resolve to depends on the installed version:
+
+| `qiskit-ibm-runtime` | `from qiskit_ibm_runtime import Sampler` (and `SamplerV2`; likewise `Estimator` / `EstimatorV2`) | Where the server-side classes live |
+| -------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| 0.28.0 – 0.49.x | Server-side V2. `Sampler` and `SamplerV2` are the same class; V1 is gone. | Top level |
+| 0.50.0 – 0.51.x | Still **server-side** V2, now deprecated. Use the explicit imports above. | Top level |
+| 0.52.0 and later | **Client-side**, the same class as `executor_sampler.Sampler`. `SamplerOptions` / `EstimatorOptions` at the top level are the client-side options classes too. | `qiskit_ibm_runtime.server_side` |
+
+So on 0.52.0 or later, `from qiskit_ibm_runtime import Sampler, Estimator` is equivalent to the
+explicit imports above. Keep the explicit form if your code must also run on 0.50.x or 0.51.x,
+where the top-level names still give you the server-side classes.
 
 ## Bind the backend with `mode=`
 
@@ -136,8 +150,8 @@ estimator = Estimator(backend=backend, options=options)
 # inside a session:  estimator = Estimator(session=session, options=options)
 
 # Client-side V2
-estimator = EstimatorV2(mode=backend, options=options)
-# inside a batch/session:  estimator = EstimatorV2(mode=batch)
+estimator = Estimator(mode=backend, options=options)
+# inside a batch/session:  estimator = Estimator(mode=batch)
 ```
 
 Two things to watch for:
@@ -154,7 +168,7 @@ Two things to watch for:
   # Client-side V2 — pass the backend object
   service = QiskitRuntimeService()
   backend = service.backend("ibm_torino")
-  sampler = SamplerV2(mode=backend)
+  sampler = Sampler(mode=backend)
   ```
 
 ## From parallel lists to PUBs (the `run()` interface)
@@ -168,11 +182,18 @@ circuit plus the data broadcast onto it, and each PUB produces one result.
 - **Estimator PUB:** `(circuit, observables, parameter_values, precision)` —
   `parameter_values` and `precision` are optional.
 
-If you previously specifies multiple copies of the same circuit, or the same `circuit_indices` (if on older format), they can now be consolidated into a single PUB.
+On the client-side primitives, every PUB in one `run()` call must use the **same** `shots`
+(Sampler) or `precision` (Estimator). If your PUBs need different values, split them into one job
+per value (see [Client-side destination changes](#client-side-destination-changes)).
 
-Observables and parameter values in a PBU are combine according to
-[NumPy broadcasting rules](https://numpy.org/doc/stable/user/basics.broadcasting.html). You can
-also pass `shots` (Sampler) or `precision` (Estimator) once to `run()` to apply it to every PUB.
+If you previously specified multiple copies of the same circuit, or the same `circuit_indices` (in
+the older format), you can now consolidate them into a single PUB.
+
+Observables and parameter values in a PUB are combined according to
+[NumPy broadcasting rules](https://numpy.org/doc/stable/user/basics.broadcasting.html). The
+**last** axis of a parameter-values array is the parameter count, not a broadcast axis: an array of
+shape `(k, n_params)` is `k` parameter points, which broadcast as shape `(k,)`. You can also pass
+`shots` (Sampler) or `precision` (Estimator) once to `run()` to apply it to every PUB.
 
 The examples below show the same computations expressed in both interfaces.
 
@@ -205,14 +226,19 @@ job = estimator.run([(isa_circuit, [obs1, obs2, obs3, obs4])])
 ```
 
 When you want to combine observables and parameter sets as an outer product, reshape them so that
-broadcasting produces the grid you're after. For example, observables of shape `(4, 1)` combined
-with parameter sets of shape `(1, 6)` give a `(4, 6)` result:
+broadcasting produces the grid you're after. For example, four observables reshaped to `(4, 1)`
+combined with six parameter points (an array of shape `(6, n_params)`, which broadcasts as `(6,)`)
+give a `(4, 6)` result:
 
 ```python
 reshaped_ops = np.fromiter(isa_observables, dtype=object).reshape((4, 1))
-job = estimator.run([(isa_circuit, reshaped_ops, parameter_sets)])   # parameter_sets shape (1, 6) → (6,)
+job = estimator.run([(isa_circuit, reshaped_ops, parameter_sets)])   # parameter_sets shape (6, n_params) → (6,)
 evs = job.result()[0].data.evs   # shape (4, 6)
 ```
+
+To check a shape before you submit, coerce the PUB and read its `.shape`:
+`EstimatorPub.coerce((isa_circuit, reshaped_ops, parameter_sets)).shape`, with `EstimatorPub` from
+`qiskit.primitives.containers`.
 
 ### Options specified in run()
 
@@ -255,7 +281,10 @@ job = estimator.run([(isa_circuit, isa_obs)])
 ### Changes to how options are set
 
 V2 replaces V1's single flat `Options` object with a **per-primitive, typed options object**:
-[`SamplerOptions`](https://quantum.cloud.ibm.com/docs/api/qiskit-ibm-runtime/options-sampler-options) for `SamplerV2` and [`EstimatorOptions`](https://quantum.cloud.ibm.com/docs/api/qiskit-ibm-runtime/options-estimator-options) for `EstimatorV2`.
+[`SamplerOptions`](https://quantum.cloud.ibm.com/docs/api/qiskit-ibm-runtime/options-sampler-options) for the Sampler and [`EstimatorOptions`](https://quantum.cloud.ibm.com/docs/api/qiskit-ibm-runtime/options-estimator-options) for the Estimator.
+For the client-side primitives, import them from `qiskit_ibm_runtime.options_models` (also
+available at the top level on 0.52.0 and later). The same-named classes in `qiskit_ibm_runtime.options`
+belong to the server-side primitives.
 
 V2 options can be specified when initializing a primitive, passed in either as an instance of the options class or a dictionary.
 After initialization, options can be set as attributes (for example, `options.twirling.enable_gates`) to take advantage of auto-complete, or use the update() method to make bulk updates.
@@ -275,7 +304,7 @@ from qiskit_ibm_runtime.options_models import EstimatorOptions
 
 # Specifying options when initializing a primitive
 # ... as a dictionary
-estimator = EstimatorV2(mode=backend, options={"resilience_level": 2})
+estimator = Estimator(mode=backend, options={"resilience_level": 2})
 # ... or as attributes
 options = EstimatorOptions()
 options.resilience.zne_mitigation = True
@@ -285,7 +314,7 @@ estimator = Estimator(mode=backend, options=options)
 # Updating options after initialization
 # ... as attributes
 estimator.options.default_shots = 4000
-# ... or via buik updates
+# ... or via bulk updates
 estimator.options.update(
     default_precision=0.02, resilience={"zne_mitigation": True}
 )
@@ -304,9 +333,11 @@ A few V1 options change meaning or disappear entirely. Work through this checkli
 | `resilience_level` on **Sampler** | Not supported — Sampler returns raw samples with no post-processing. Remove it and apply any readout handling yourself, such as the [mthree](https://github.com/Qiskit/qiskit-addon-mthree) measurement mitigation. |
 | `resilience_level = 3` on **Estimator** (PEC) | Not supported as a level. Set `options.resilience.pec_mitigation = True` **and** perform explicit noise learning — see [Client-side destination changes](#client-side-destination-changes). |
 | `resilience_level` 0–2 on **Estimator** | Supported. You can also toggle individual methods (`options.resilience.measure_mitigation`, `options.resilience.zne_mitigation`, and so on). |
-| `ResilienceOptions` (`noise_factors`, `noise_amplifier`, and `extrapolator`) | V1 Estimator only supports ZNE as the gate-level error mitigation method, so these options map to [`ZneOptions`](https://quantum.cloud.ibm.com/docs/api/qiskit-ibm-runtime/options-zne-options) in V2 Estimator. <br> For the `noise_amplifier` to `zne.amplifier` mapping, `TwoQubitAmplifier`, `LocalFoldingAmplifier`, and `CxAmplifier` are close to `gate_folding`. There is no equivalnet option for `GlobalFoldingAmplifier`.  <br> For the `extrapolator` to `zne.extrapolator` mapping, `LinearExtrapolator` maps to `linear`; <br> `QuadraticExtrapolator` maps to `polynomial_degree_2`; <br> `CubicExtrapolator` maps to `polynomial_degree_3`; `QuarticExtrapolator` maps to `polynomial_degree_4` |
+| `ResilienceOptions` (`noise_factors`, `noise_amplifier`, and `extrapolator`) | V1's `ResilienceOptions` only configured ZNE, so these options map to [`ZneOptions`](https://quantum.cloud.ibm.com/docs/api/qiskit-ibm-runtime/options-zne-options) in V2 Estimator. <br> For the `noise_amplifier` to `zne.amplifier` mapping, `TwoQubitAmplifier`, `LocalFoldingAmplifier`, and `CxAmplifier` are close to `gate_folding`. There is no equivalent option for `GlobalFoldingAmplifier`.  <br> For the `extrapolator` to `zne.extrapolator` mapping, `LinearExtrapolator` maps to `linear`; <br> `QuadraticExtrapolator` maps to `polynomial_degree_2`; <br> `CubicExtrapolator` maps to `polynomial_degree_3`; `QuarticExtrapolator` maps to `polynomial_degree_4` |
 
 Refer to [Introduction to options](https://quantum.cloud.ibm.com/docs/guides/runtime-options-overview) for more information.
+If the code also uses older V2 option forms (a flat options dictionary, or `optimization_level` on
+a V2 Estimator), see [Migrate older SamplerV2 and EstimatorV2 option forms](migrate-older-v2-primitives.md).
 
 ## Results: from `.quasi_dists` / `.values` to `PubResult` data
 
@@ -401,7 +432,7 @@ backend = service.least_busy(operational=True, simulator=False)
 pm = generate_preset_pass_manager(optimization_level=1, backend=backend)
 isa_circuit = pm.run(circuit)
 
-sampler = SamplerV2(mode=backend)
+sampler = Sampler(mode=backend)
 job = sampler.run([(isa_circuit, parameter_values)])
 print(job.result()[0].data.meas.get_counts())
 ```
@@ -483,7 +514,7 @@ from qiskit.circuit import QuantumCircuit, Parameter
 from qiskit.quantum_info import SparsePauliOp
 from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
 from qiskit_ibm_runtime import QiskitRuntimeService
-from qiskit_ibm_runtime.executor_estimator import EstimatorV2
+from qiskit_ibm_runtime.executor_estimator import Estimator
 
 theta = Parameter("θ")
 circuit = QuantumCircuit(2)
@@ -503,7 +534,7 @@ isa_ops = np.fromiter(
     (op.apply_layout(isa_circuit.layout) for op in ops), dtype=object
 ).reshape((4, 1))
 
-estimator = EstimatorV2(mode=backend, options={"default_shots": int(1e4)})
+estimator = Estimator(mode=backend, options={"default_shots": int(1e4)})
 job = estimator.run([(isa_circuit, isa_ops, phases)])
 pub_result = job.result()[0]
 print(pub_result.data.evs)    # shape (4, 21)
@@ -590,6 +621,8 @@ interface using the sections above, work through that guide's two incompatible-c
 
 - [Migrate from server-side to client-side primitives][companion] — the companion guide; its
   client-side changes apply here too
+- [Migrate older SamplerV2 and EstimatorV2 option forms](migrate-older-v2-primitives.md) — older
+  V2 option forms that the client-side constructor rejects
 - [Directed execution model][dem]
 - [Primitive inputs and outputs (PUBs)](https://quantum.cloud.ibm.com/docs/guides/primitive-input-output#pubs)
 - [Estimator inputs and outputs](https://quantum.cloud.ibm.com/docs/guides/estimator-input-output) / [Specify Estimator options](https://quantum.cloud.ibm.com/docs/guides/estimator-options)

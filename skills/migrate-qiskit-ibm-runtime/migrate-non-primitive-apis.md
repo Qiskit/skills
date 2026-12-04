@@ -64,7 +64,7 @@ You do if any of the following appear in your code:
 | Jobs | Noise-learner `.generators` / `.rates` moved behind `.error` | [Noise-learner results](#noise-learner-results-generators--rates--error) |
 | Options | `NoiseLearnerV3`'s `post_selection` renamed | [Noise learning](#noise-learning-post_selection--bit_flip_checkspost_circuit) |
 | Backend | `get_backend()` removed; `name` is now required | [Backend lookup](#backend-lookup-get_backend--backendname) |
-| Backend | `max_shots` / `max_experiments` / `max_circuits` gone | [Backend limits](#backend-limits-max_shots-max_experiments-max_circuits) |
+| Backend | `max_shots` / `max_experiments` removed; `max_circuits` returns `None` | [Backend limits](#backend-limits-max_shots-max_experiments-max_circuits) |
 | Backend | Cloud simulators retired; simulate locally | [Cloud simulators](#cloud-simulators-are-retired-simulate-locally-run-on-a-qpu) |
 | Backend | V1 fake backends removed | [Fake V1 backends](#fake-v1-backends-and-fakeprovider) |
 
@@ -167,15 +167,19 @@ How you tell a primitive *where* to run was consolidated into a single argument:
 A primitive constructor now takes `(mode, options)`, and `mode` must be a real object:
 
 ```python
-# Deprecated / removed forms
+# Deprecated / removed forms (server-side SamplerV2)
 sampler = SamplerV2(backend=backend)
 sampler = SamplerV2(session=session)
 sampler = SamplerV2(mode="ibm_torino")     # backend-name string
+```
 
-# Current form
+```python
+# Current form (client-side Sampler)
+from qiskit_ibm_runtime.executor_sampler import Sampler
+
 service = QiskitRuntimeService()
 backend = service.backend("ibm_torino")    # resolve the name yourself if that is all you have
-sampler = SamplerV2(mode=backend)          # or mode=session / mode=batch
+sampler = Sampler(mode=backend)            # or mode=session / mode=batch
 ```
 
 | # | Incompatible change | Migration action |
@@ -197,15 +201,17 @@ References:
 ## `Session.from_id()`: no `backend`, and `service` is required
 
 `Session.from_id()` rebuilds a `Session` from a stored session id. Its **`backend` parameter** was
-deprecated in 0.15.0 and **removed in 0.23.0.** — a session is bound to a single backend, so naming one again on
+deprecated in 0.15.0 and **removed in 0.23.0** — a session is bound to a single backend, so naming one again on
 reconstruction meant nothing. The signature is now:
 
 ```python
 Session.from_id(session_id, service, use_fractional_gates=False, calibration_id=None)
 ```
 
-**`service` was not always required.** It only became a required positional parameter in **0.28.0**. So if you are reading
-code written against an older release, `Session.from_id("abc123")` with no `service` was valid then.
+**`service` was not always required.** It was briefly required in 0.15.0, made optional again in
+0.15.1, and became a required positional parameter for good in **0.28.0**. So if you are reading
+code written against a release from 0.15.1 through 0.27.x, `Session.from_id("abc123")` with no
+`service` was valid then.
 
 | # | Incompatible change | Migration action |
 | - | ------------------- | ---------------- |
@@ -278,7 +284,7 @@ session's backend, the primitive raises `ValueError`:
 
 ```python
 with Session(backend_a) as session:
-    sampler = SamplerV2(mode=backend_b)   # ValueError since 0.34.0
+    sampler = Sampler(mode=backend_b)   # ValueError since 0.34.0
 ```
 
 > The backend passed in to the primitive is different from the session backend. Please check which
@@ -310,13 +316,13 @@ circuits must be transpiled to the backend's instruction set (ISA) before you su
 
 | # | Incompatible change | Migration action |
 | - | ------------------- | ---------------- |
-| 1 | `job = backend.run(circuits, shots=...)` for bitstring/counts output | Move to `SamplerV2`. Transpile to an ISA circuit for the target backend, pass it as a PUB, and read counts from the result data. |
-| 2 | `backend.run(...)` used to build expectation values by hand from counts | Move to `EstimatorV2` and let it do the estimation: pass `SparsePauliOp` observables in the PUB, laid out to match the transpiled circuit. |
+| 1 | `job = backend.run(circuits, shots=...)` for bitstring/counts output | Move to the client-side `Sampler`. Transpile to an ISA circuit for the target backend, pass it as a PUB, and read counts from the result data. |
+| 2 | `backend.run(...)` used to build expectation values by hand from counts | Move to the client-side `Estimator` and let it do the estimation: pass `SparsePauliOp` observables in the PUB, laid out to match the transpiled circuit. |
 | 3 | Reads of the old `Result` object (`result.get_counts()`, `result.get_memory()`) | Switch to primitive result access — for Sampler, `result[0].data.<register>.get_counts()`. |
 
 Because the destination is the primitives, continue with the
 [V1 primitives guide](migrate-v1-to-client-side-primitives.md) once your calls are expressed as
-`SamplerV2` / `EstimatorV2`: it covers ISA circuits, the options tree, `mode=`, and result access in
+client-side `Sampler` / `Estimator` calls: it covers ISA circuits, the options tree, `mode=`, and result access in
 full.
 
 References:
@@ -442,6 +448,7 @@ Queue introspection went away as the service moved to the new IBM Quantum Platfo
 - `QiskitRuntimeService.check_pending_jobs()` was **removed in 0.42.0**.
 - `RuntimeJob.queue_position()` was no longer supported in `RuntimeJobV2`.
 - `RuntimeJob.queue_info()` was no longer supported in `RuntimeJobV2`.
+- `RuntimeJob.queue_usage()` is deprecated and not supported on the new IBM Quantum Platform.
 
 `delete_job()` is fine, despite appearances: it was removed in 0.42.0 but **reintroduced in 0.45.0**.
 
@@ -450,6 +457,7 @@ Queue introspection went away as the service moved to the new IBM Quantum Platfo
 | 1 | `service.check_pending_jobs()` | Removed with no drop-in. If you gated submissions on the pending count, drop the check and handle job limits when you hit them, or track the jobs you submitted yourself. |
 | 2 | `job.queue_position()` | Remove it. The new platform no longer reports queue position.|
 | 3 | `job.queue_info()` | Remove it. The closest signal available is `job.status() == "QUEUED"`, which tells you the job is queued but not its position or an estimated start. `usage()`, `usage_estimation()`, and `metrics()` are not substitutes — they report QPU usage, not queue position. |
+| 4 | `job.queue_usage()` | Remove it. The new platform does not support it, and there is no drop-in replacement. As with `queue_info()`, `job.status() == "QUEUED"` is the only queue signal left. |
 
 If your code showed users a queue position or ETA, that feature has no equivalent in the client API.
 
@@ -556,7 +564,7 @@ backend attribute. Shot and circuit counts are governed by account and plan **jo
 
 | # | Incompatible change | Migration action |
 | - | ------------------- | ---------------- |
-| 1 | `backend.max_shots` — often `shots = backend.max_shots` feeding a primitive's `default_shots` | Choose an explicit shot count. `SamplerV2`'s default is `4096`. The real ceiling is a job limit, not a backend field: at most **10 million executions** (circuits × shots) per Sampler job. With Pauli twirling enabled, `num_randomizations` × `shots_per_randomization` sets the total instead. |
+| 1 | `backend.max_shots` — often `shots = backend.max_shots` feeding a primitive's `default_shots` | Choose an explicit shot count. The Sampler's default is `4096`. The real ceiling is a job limit, not a backend field: at most **10 million executions** (circuits × shots) per Sampler job. With Pauli twirling enabled, `num_randomizations` × `shots_per_randomization` sets the total instead. |
 | 2 | `backend.max_experiments` | Remove the reference. There is no per-job circuit-count maximum to read back. |
 | 3 | `backend.max_circuits` / `backend.max_circuits()` | Remove the reference rather than branching on it — it returns `None`, so any comparison against it will misbehave. |
 
@@ -598,7 +606,7 @@ backend = FakeKingston()
 # Real QPU — comment out the line above and uncomment this line when you are ready.
 # backend = service.backend("ibm_kingston")
 
-sampler = SamplerV2(mode=backend)   # identical either way
+sampler = Sampler(mode=backend)   # identical either way
 ```
 
 Picking the fake backend that matches the QPU you intend to use (`FakeKingston` for `ibm_kingston`, and so on) gives you the same qubit count, coupling map, and representative noise model but might fail execution if your local machine doesn't have enough memory for large-scale simulation. You can instead pick a smaller fake backend or use a Clifford simulator. See [Local testing mode](https://quantum.cloud.ibm.com/docs/guides/local-testing-mode) for more information.
@@ -641,7 +649,7 @@ problem — what matters is whether you name a V1 class or the V1 provider.
 | - | ------------------- | ---------------- |
 | 1 | `from qiskit_ibm_runtime.fake_provider import FakeProvider` | Use `FakeProviderForBackendV2`. |
 | 2 | A V1 fake backend class — the non-`V2` variants, such as `FakeManila` | Use its V2 twin (`FakeManilaV2`), or fetch it from `FakeProviderForBackendV2()`. |
-| 3 | `backend.run()` on a fake V1 backend | `BackendV1.run()` is gone. Run the V2 fake backend through a primitive: `SamplerV2(mode=FakeManilaV2())`. See [Running circuits](#running-circuits-backendrun--the-v2-primitives). |
+| 3 | `backend.run()` on a fake V1 backend | `BackendV1.run()` is gone. Run the V2 fake backend through a primitive: `Sampler(mode=FakeManilaV2())`, with `Sampler` imported from `qiskit_ibm_runtime.executor_sampler`. See [Running circuits](#running-circuits-backendrun--the-v2-primitives). |
 
 ```python
 # Before

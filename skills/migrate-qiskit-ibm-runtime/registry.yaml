@@ -23,6 +23,8 @@
 #           qiskit-ibm-runtime 0.50.0, which also DEPRECATES the server-side
 #           SamplerV2/EstimatorV2 in favor of them, AND published as its own
 #           migration guide — so hop B is now `url`-grounded like any hop-A change.
+#           In 0.52.0 the top-level `Sampler`/`Estimator` (and `V2` aliases) were
+#           repointed to the client-side classes; see the `server-to-client` entry.
 #           The distinction between the hops is now only WHAT they migrate to, not
 #           how well documented they are.
 # ─────────────────────────────────────────────────────────────────────────────
@@ -46,8 +48,10 @@
 #                     authored too (grounded in migrate-non-primitive-apis.md). The
 #                     `placeholder` status (see below) stays available for future
 #                     additions that are routed before their actions are written.
-#   guide:            repo-root-relative LOCAL grounding guide, for a change whose
-#                     guide is not published. Its tables/sections ARE the Phase-5
+#   guide:            LOCAL grounding guide, for a change whose guide is not
+#                     published. The path is relative to THIS SKILL'S DIRECTORY
+#                     (the folder holding SKILL.md and this registry), so it
+#                     resolves wherever the skill is installed. Its tables/sections ARE the Phase-5
 #                     checklist when `status: active`. Mutually exclusive with
 #                     `url` — when the guide is published, swap this for that.
 #   url:              live doc URL — release notes, or an official migration guide.
@@ -55,8 +59,8 @@
 #                     is the authoritative checklist. Any change may have one, hop B
 #                     included. Prefer the `.md` form of a docs URL: it serves raw
 #                     markdown, so it needs no HTML-to-text guessing.
-#   companion_guide:  (optional) a SECOND grounding guide whose changes this
-#                     change also inherits (used when a primitive change's
+#   companion_guide:  (optional) a SECOND grounding guide (skill-directory-relative,
+#                     like `guide`) whose changes this change also inherits (used when a primitive change's
 #                     client-side DESTINATION is documented in the shared
 #                     server-to-client guide).
 #   companion_url:    (optional) the same thing as a published URL. `companion_url`
@@ -66,22 +70,31 @@
 #                     version window + url pointer) is defined, but the migration
 #                     ACTIONS are not authored yet; the skill DETECTS and REPORTS
 #                     the change but MUST NOT edit code for it.
-#   code_evidence:    code | environment. `code` = every form is a literal symbol
-#                     in source, so a `detect_*` match is meaningful on its own.
-#                     `environment` = packaging/version state not visible by
-#                     grepping source (e.g. which fake-backend classes exist);
-#                     rely on the version window and say so.
+#   code_evidence:    code | environment | correlation. `code` = every form is a
+#                     literal symbol in source, so a `detect_primary` match is
+#                     meaningful on its own. `environment` = packaging/version
+#                     state not visible by grepping source (e.g. which
+#                     fake-backend classes exist). `correlation` = the trigger is
+#                     a RELATIONSHIP between constructs (e.g. a primitive's
+#                     `mode=` inside a `with Session(...)` block) that no single
+#                     substring expresses. Both non-`code` kinds ship with an
+#                     empty `detect_primary`, so SKILL.md Phase 2 includes them
+#                     from the version window OR from a `detect_secondary` hit
+#                     confirmed by reading the code — and says which.
 #   applies_from:     change is relevant if the source version >= this
 #                     (inclusive). null = no lower bound.
 #   applies_to:       change is relevant if the source version < this (exclusive)
 #                     — i.e. the release that REMOVED/renamed the old form, so
 #                     code older than it needs the fix. null = no upper bound.
-#   order:            reporting / apply sequence (ascending). The client-side
-#                     primitives hop is deliberately near-LAST; only changes that
-#                     REQUIRE it (the NoiseLearnerV3 hop) may come after.
+#   order:            reporting / apply sequence (ascending). Every hop-A change
+#                     sorts below `server-to-client` (6), so anything hop A
+#                     introduces (e.g. a `backend.run()` rewritten into a
+#                     primitive call) still gets moved to the client side. Only
+#                     changes that REQUIRE the client-side primitives (the
+#                     `noiselearner-*` entries) may come after it.
 #   detect_primary:   DECISIVE literal grep substrings (usually an import source
 #                     or a symbol that appears in no modern code). A match here
-#                     assigns the change.
+#                     assigns the change. Phase 2 calls this a "trigger".
 #   detect_secondary: corroborating behavioral substrings — broad, expect false
 #                     positives. Carry the matched line forward for eyeball
 #                     confirmation; NEVER assign on these alone.
@@ -104,9 +117,13 @@ target_rule: >
   HOP A (documented): apply every change whose grounding is a release-note or
   migration-guide `url`, bringing the code up to the current public API. HOP B
   (client-side primitives): the eventual destination is the client-side
-  (Executor-backed) SamplerV2/EstimatorV2 in qiskit_ibm_runtime.executor_sampler
-  / executor_estimator, released and documented in 0.50.0 — which also DEPRECATES
-  the server-side SamplerV2/EstimatorV2 in favor of them.
+  (Executor-backed) `Sampler`/`Estimator` in qiskit_ibm_runtime.executor_sampler
+  / executor_estimator (each module also exports a `SamplerV2`/`EstimatorV2`
+  alias of the same class), released and documented in 0.50.0 — which also
+  DEPRECATES the server-side V2 primitives in favor of them. From 0.52.0 the
+  top-level `qiskit_ibm_runtime.Sampler`/`Estimator` (and their V2 aliases)
+  resolve to the client-side classes too; on 0.50.x/0.51.x they are still
+  server-side.
   It is grounded in the PUBLISHED migration guide named by the `url` on the
   `server-to-client` entry (and by `companion_url` on `v1-to-v2`).
   Always run hop A before hop B, and only attempt hop B when the INSTALLED
@@ -123,18 +140,19 @@ changes:
   - id: v1-to-v2
     title: "Qiskit Runtime V1 primitives (Sampler/Estimator) -> client-side (Executor-backed) V2"
     domain: primitives
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-v1-to-client-side-primitives.md
+    guide: migrate-v1-to-client-side-primitives.md
     companion_url: https://quantum.cloud.ibm.com/docs/guides/migrate-to-client-side-primitives.md
     status: active
     code_evidence: code
     # The V1 primitives existed 0.2.0 -> removed in 0.28.0, but detection here is
     # BEHAVIORAL, not version-gated: in a current runtime the top-level
-    # `Sampler`/`Estimator` names already resolve to a V2 primitive and `Options`
-    # resolves to `OptionsV2`, so an import line CANNOT decide V1 vs V2. The V1
-    # tells are behaviors: parallel-list .run(circuits, observables, parameter_values),
-    # result.quasi_dists / .values, a flat Options() with resilience_level /
-    # optimization_level, and set_options(). `quasi_dists` appears in NO V2 code and
-    # is decisive on its own. Import-line primaries are weaker ("worth inspecting").
+    # `Sampler`/`Estimator` names already resolve to a V2 primitive (server-side
+    # through 0.51.x, client-side from 0.52.0) and `Options` resolves to `OptionsV2`,
+    # so an import line CANNOT decide V1 vs V2 — import lines are therefore only
+    # secondary here. The V1 tells are behaviors: parallel-list
+    # .run(circuits, observables, parameter_values), result.quasi_dists / .values, a
+    # flat Options() with resilience_level / optimization_level, and set_options().
+    # `quasi_dists` appears in NO V2 code and is decisive on its own.
     # This covers the qiskit-ibm-runtime V1 primitives only. The Qiskit reference /
     # statevector primitives (`from qiskit.primitives import ...`) have a SEPARATE
     # migration guide and are intentionally NOT detected or rewritten here.
@@ -143,7 +161,6 @@ changes:
     order: 5
     detect_primary:
       - "quasi_dists"                               # V1 Sampler result — decisive; appears in no V2 code
-      - "from qiskit_ibm_runtime import Options"    # the V1 flat Options object (gone in V2)
       - "IBMSampler"                                # original V1 factory class (0.2.0, removed 0.5.0) — decisive
       - "IBMEstimator"                              # original V1 factory class (0.2.0, removed 0.6.0) — decisive
       - "sampler.close()"                           # V1 primitive close() (dep 0.7, removed 0.9.4) — no V2 primitive has close()
@@ -155,6 +172,7 @@ changes:
       - "optimization_level"         # V1 primitive option (V2 does not transpile; confirm on a primitive)
       - "skip_transpilation"         # V1 transpilation option — V2 has no transpilation option group at all
       - "Options("                   # V1 Options() construction
+      - "from qiskit_ibm_runtime import Options"    # resolves to OptionsV2 today, so an import alone cannot tell V1 from V2
       - "import Sampler"             # bare V1 name (also a substring of SamplerV2 — confirm NOT V2)
       - "import Estimator"
       # Very old V1 tells (pre-run() era, qiskit-ibm-runtime < 0.11). See the guide's
@@ -165,12 +183,15 @@ changes:
     already_migrated:
       - "qiskit_ibm_runtime.executor_sampler"
       - "qiskit_ibm_runtime.executor_estimator"
+    # The explicit executor_* form is REQUIRED on a 0.50.x/0.51.x target. On a target
+    # >= 0.52.0 the top-level import is already client-side, so the rewrite is optional
+    # (see `server-to-client`); keep the explicit form if the project must support < 0.52.
     import_rewrite:
       - from: "from qiskit_ibm_runtime import Sampler"      # runtime V1
         to:   "from qiskit_ibm_runtime.executor_sampler import Sampler"
       - from: "from qiskit_ibm_runtime import Estimator"    # runtime V1
         to:   "from qiskit_ibm_runtime.executor_estimator import Estimator"
-      # Also DROP `from qiskit_ibm_runtime import Options` (no V2 Options class) and
+      # Also DROP `from qiskit_ibm_runtime import Options` (the client-side primitives take no shared Options object) and
       # rewrite constructor `backend=`/`session=` -> `mode=`. These are structural,
       # not simple line swaps — the guide's sections drive them, not import_rewrite.
       # Very old V1 code (IBMSampler/IBMEstimator factory classes, IBMRuntimeService,
@@ -183,35 +204,47 @@ changes:
       `Options`/`resilience_level`/`set_options` -> the options tree; `quasi_dists`
       / `.values` -> `result[i].data...`; ISA circuits required; `mode=`) AND the
       server-side -> client-side DESTINATION change (hop B). The interface part is
-      in this change's `guide`; the client-side destination part is documented in
-      `companion_guide` (the shared server-to-client guide) and the guide
-      cross-references it rather than repeating it, so when applying this change you
-      MUST also apply the companion guide's two incompatible-changes tables — fetch it
-      by fetching `companion_url` (the published page). Highest-impact
+      in this change's `guide`; the client-side destination part is documented in the
+      shared server-to-client guide at `companion_url`, and the guide cross-references
+      it rather than repeating it, so when applying this change you MUST also fetch
+      `companion_url` and apply its two incompatible-changes tables. Highest-impact
       compound case: V1 `resilience_level = 3`
       (PEC) becomes `pec_mitigation = True` PLUS explicit NoiseLearnerV3 noise learning.
 
   - id: server-to-client
-    title: "Server-side SamplerV2/EstimatorV2 -> client-side (Executor-backed) V2  [HOP B]"
+    title: "Server-side V2 Sampler/Estimator -> client-side (Executor-backed) V2  [HOP B]"
     domain: primitives
     url: https://quantum.cloud.ibm.com/docs/guides/migrate-to-client-side-primitives.md
-    companion_guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-older-v2-primitives.md
+    companion_guide: migrate-older-v2-primitives.md
     status: active
     code_evidence: code
-    applies_from: "0.50.0"   # client-side implementation released in 0.50.0 — hop B
-    applies_to: null
-    order: 6                 # deliberately LAST — this is the final client-side hop
-    # The decisive tokens are the V2 CLASS NAMES, not a bare `from qiskit_ibm_runtime
-    # import` line: that package also exports QiskitRuntimeService/Batch/Session and
-    # the V1 Sampler/Estimator, so the bare import line does not distinguish a
-    # server-side V2 usage. `already_migrated` (checked first) peels off the
-    # client-side `executor_*` imports before these match.
+    applies_from: "0.21.0"   # SOURCE window: the V2 primitives (SamplerV2/EstimatorV2) were introduced in 0.21.0; V2 code written from then until 0.52.0 targeted the server-side classes. Older (V1-era) code reaches hop B through `v1-to-v2` instead
+    applies_to: "0.52.0"     # from 0.52.0 the top-level names are client-side. (The TARGET must be >= 0.50.0 — that gate is `min_runtime_version`, not this window.)
+    order: 6                 # every hop-A change sorts below this; only the noiselearner-* changes (which REQUIRE client-side) come after
+    # WHAT EACH IMPORT RESOLVES TO (checked against the 0.50.0 / 0.51.0 / 0.52.0 wheels,
+    # and by running 0.52.1):
+    #   executor_sampler.Sampler, and its alias executor_sampler.SamplerV2 -> client-side (0.50.0+)
+    #   top-level Sampler == SamplerV2 (one class since 0.28.0)  -> SERVER-side through 0.51.x,
+    #                                                               CLIENT-side from 0.52.0
+    #   top-level SamplerOptions / EstimatorOptions               -> same switch at 0.52.0
+    #   qiskit_ibm_runtime.server_side.{Sampler,SamplerV2,...}    -> server-side (0.52.0+)
+    #   qiskit_ibm_runtime.sampler / .estimator modules           -> server-side; on 0.52 a
+    #                                     non-public import that warns it goes away in 0.53.0
+    # (Estimator mirrors Sampler throughout.) So a top-level import line does NOT say which
+    # implementation the code runs — that depends on the installed version. Primaries are the
+    # V2 class names and the explicit server-side module paths; the un-suffixed top-level
+    # names are secondary because they are also the V1 names (`v1-to-v2` owns those).
+    # `already_migrated` (checked first) peels off the client-side `executor_*` imports.
     detect_primary:
       - "SamplerV2"
       - "EstimatorV2"
-      - "qiskit_ibm_runtime.sampler"
+      - "qiskit_ibm_runtime.server_side"
+      - "qiskit_ibm_runtime.sampler"     # does not match `executor_sampler`
       - "qiskit_ibm_runtime.estimator"
     detect_secondary:
+      - "import Sampler"                 # top-level V2 alias — confirm it is qiskit_ibm_runtime's (not qiskit.primitives') and V2-style code
+      - "import Estimator"
+      - "qiskit_ibm_runtime.options import"   # server-side options classes (client-side: options_models) — also catches NoiseLearnerOptions; confirm
       - "IBMInputValueError"
       - "job.primitive_id"
       - "job.inputs"
@@ -220,11 +253,28 @@ changes:
     already_migrated:
       - "qiskit_ibm_runtime.executor_sampler"
       - "qiskit_ibm_runtime.executor_estimator"
+    # Module swaps that KEEP the imported name (both names exist in executor_* from 0.50.0),
+    # so no call site has to change. When a rewritten line also imports other names, split it
+    # per SKILL.md Phase 4.
     import_rewrite:
       - from: "from qiskit_ibm_runtime import SamplerV2"
-        to:   "from qiskit_ibm_runtime.executor_sampler import Sampler"
+        to:   "from qiskit_ibm_runtime.executor_sampler import SamplerV2"
       - from: "from qiskit_ibm_runtime import EstimatorV2"
+        to:   "from qiskit_ibm_runtime.executor_estimator import EstimatorV2"
+      - from: "from qiskit_ibm_runtime import Sampler"        # the V2 alias
+        to:   "from qiskit_ibm_runtime.executor_sampler import Sampler"
+      - from: "from qiskit_ibm_runtime import Estimator"
         to:   "from qiskit_ibm_runtime.executor_estimator import Estimator"
+      - from: "from qiskit_ibm_runtime.server_side import Sampler"      # also covers `import SamplerV2` (name kept)
+        to:   "from qiskit_ibm_runtime.executor_sampler import Sampler"
+      - from: "from qiskit_ibm_runtime.server_side import Estimator"    # also covers `import EstimatorV2` (name kept)
+        to:   "from qiskit_ibm_runtime.executor_estimator import Estimator"
+      - from: "from qiskit_ibm_runtime.sampler import"
+        to:   "from qiskit_ibm_runtime.executor_sampler import"
+      - from: "from qiskit_ibm_runtime.estimator import"
+        to:   "from qiskit_ibm_runtime.executor_estimator import"
+      - from: "from qiskit_ibm_runtime.options import SamplerOptions"     # likewise EstimatorOptions and the other primitive option classes
+        to:   "from qiskit_ibm_runtime.options_models import SamplerOptions"
     # This is the HOP-B entry. The client-side implementation is fully released as of
     # 0.50.0 (which also deprecates the server-side V2 primitives), and its migration guide
     # is PUBLISHED — so this entry grounds in `url` alone, with no local copy to drift.
@@ -237,17 +287,21 @@ changes:
     note: >
       Interfaces and options are largely unchanged: most edits are the import rewrites above
       plus the guide's two "Incompatible changes" tables. Two traps the guides do not flag:
-      (1) Do NOT collapse to the future top-level
-      `from qiskit_ibm_runtime import SamplerV2, EstimatorV2` — the guide calls that form
-      "coming soon," and that is still true on 0.50.0: the top-level names resolve to the
-      SERVER-SIDE `qiskit_ibm_runtime.sampler` / `.estimator` classes (verified on 0.50.0), which
-      0.50.0 DEPRECATES in favor of the `executor_*` ones — their DeprecationWarning says the
-      top-level import will be repointed in an upcoming release. Until it is, only the explicit
-      `executor_sampler` / `executor_estimator` imports above get you the client-side primitive.
+      (1) What the top-level import gives you depends on the INSTALLED version. On a 0.50.x /
+      0.51.x target, top-level `Sampler`/`SamplerV2`/`Estimator`/`EstimatorV2` are still the
+      deprecated SERVER-SIDE classes, so the `executor_*` rewrites above are REQUIRED; do not
+      collapse to the top-level form. On a >= 0.52.0 target the top-level names (and top-level
+      `SamplerOptions`/`EstimatorOptions`) already resolve to the client-side classes, so those
+      import lines may stay as they are — rewrite them only if the project must also support
+      < 0.52 (check its dependency pins). Either way, the explicit server-side paths
+      (`server_side`, `.sampler`/`.estimator`, server-side `options` classes) must be rewritten,
+      and the guide's checklist still applies IN FULL: on >= 0.52 the class behind an unchanged
+      top-level name changed underneath the code. The server-side DeprecationWarning text on 0.52
+      still says the top-level import "will be updated in an upcoming release"; ignore that clause.
       (2) Options classes for both server-side and client-side V2 primitives have the same name
       but different import paths. DO NOT assume they are equivalent just because they have the
       same names. Server-side primitive options live in `qiskit_ibm_runtime.options`, whereas
-      client-side in `qiskit_ibm_runtime.options_models`. For example:
+      client-side in `qiskit_ibm_runtime.options_models` (also top-level from 0.52.0). For example:
       (2.1) `shots_per_randomization` means different things on the two paths: the SERVER-SIDE
       `options.MeasureNoiseLearningOptions` keeps the field and deprecates only its INT form
       (0.48.0 -> "auto"), while the CLIENT-SIDE `options_models` one REMOVES it entirely — so
@@ -330,7 +384,7 @@ changes:
   - id: account-channel
     title: "Account & channel: auth= -> channel=, and the ibm_quantum channel sunset"
     domain: account-channel
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "Account setup: `auth=` -> `channel=` and the `ibm_quantum` channel sunset"
+    guide: migrate-non-primitive-apis.md   # section: "Account setup: `auth=` -> `channel=` and the `ibm_quantum` channel sunset"
     status: active
     code_evidence: code
     applies_from: null
@@ -355,8 +409,8 @@ changes:
   - id: backend-run-removed
     title: "backend.run() removed -> use the V2 primitives"
     domain: execution
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "Running circuits: `backend.run()` -> the V2 primitives"
-    companion_guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-v1-to-client-side-primitives.md
+    guide: migrate-non-primitive-apis.md   # section: "Running circuits: `backend.run()` -> the V2 primitives"
+    companion_guide: migrate-v1-to-client-side-primitives.md
     status: active
     code_evidence: code
     applies_from: null
@@ -368,8 +422,8 @@ changes:
       - ".run("                       # broad — confirm it is a Backend, not a primitive
     note: >
       Apply the "Running circuits: `backend.run()` -> the V2 primitives" section of the guide. This is a STRUCTURAL
-      rewrite, not a symbol swap: bitstring/counts workloads move to SamplerV2,
-      expectation-value workloads to EstimatorV2. Present the rewrite as a diff and
+      rewrite, not a symbol swap: bitstring/counts workloads move to the client-side
+      Sampler, expectation-value workloads to the client-side Estimator. Present the rewrite as a diff and
       confirm. The destination is the primitives, so the rewritten calls then feed
       into the primitives `v1-to-v2` / `server-to-client` changes — the
       companion_guide carries the ISA-circuit, options-tree, `mode=`, and
@@ -378,7 +432,7 @@ changes:
   - id: streaming-removed
     title: "Result streaming & websocket callbacks removed"
     domain: execution
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "Result streaming and interim-result callbacks"
+    guide: migrate-non-primitive-apis.md   # section: "Result streaming and interim-result callbacks"
     status: active
     code_evidence: code
     applies_from: null
@@ -400,7 +454,7 @@ changes:
   - id: custom-programs-removed
     title: "Custom runtime programs (upload/pprint/RuntimeProgram) removed"
     domain: programs
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "Custom runtime programs"
+    guide: migrate-non-primitive-apis.md   # section: "Custom runtime programs"
     status: active
     code_evidence: code
     applies_from: null
@@ -423,12 +477,12 @@ changes:
   - id: channel-strategy-removed
     title: "channel_strategy (Q-CTRL) parameter removed"
     domain: misc-deprecations
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "The `channel_strategy` (Q-CTRL) parameter"
+    guide: migrate-non-primitive-apis.md   # section: "The `channel_strategy` (Q-CTRL) parameter"
     status: active
     code_evidence: code
     applies_from: null
     applies_to: "0.32.0"     # channel_strategy removed from QiskitRuntimeService in 0.32.0
-    order: 7
+    order: 1.1               # account surface: alongside account-channel (1)
     detect_primary:
       - "channel_strategy"
     detect_secondary: []
@@ -442,13 +496,13 @@ changes:
   - id: fake-v1-backends-removed
     title: "Fake V1 backends removed -> use the V2 fake backends"
     domain: misc-deprecations
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "Fake V1 backends and `FakeProvider`"
-    companion_guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-v1-to-client-side-primitives.md
+    guide: migrate-non-primitive-apis.md   # section: "Fake V1 backends and `FakeProvider`"
+    companion_guide: migrate-v1-to-client-side-primitives.md
     status: active
     code_evidence: environment           # which fake classes still exist is not a simple grep
     applies_from: null
     applies_to: "0.33.0"     # remaining fake V1 backends removed by 0.33.0 (started 0.31.0)
-    order: 8
+    order: 1.8               # BEFORE backend-run-removed (2): swap the V1 fake class first, then its .run() call moves to a primitive with the rest
     detect_primary: []
     detect_secondary:
       - "fake_provider"                  # soft — the V2 fake_provider is still valid; confirm a V1 fake class
@@ -464,17 +518,18 @@ changes:
       version window and confirm a SPECIFIC V1 fake class or the V1 `FakeProvider`
       rather than a bare fake_provider import (the V2 fake_provider is still valid).
       A fake V1 `backend.run()` call feeds into `backend-run-removed` / the primitives
-      (companion_guide): run the fake V2 backend via SamplerV2(mode=...).
+      (companion_guide): run the fake V2 backend via the client-side
+      `Sampler(mode=FakeManilaV2())`, imported from `qiskit_ibm_runtime.executor_sampler`.
 
   - id: backend-limits-removed
     title: "IBMBackend.max_shots / max_experiments / max_circuits deprecated & removed"
     domain: misc-deprecations
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "Backend limits: `max_shots`, `max_experiments`, `max_circuits`"
+    guide: migrate-non-primitive-apis.md   # section: "Backend limits: `max_shots`, `max_experiments`, `max_circuits`"
     status: active
     code_evidence: code
     applies_from: null
     applies_to: "0.41.0"     # max_shots/max_experiments removed in 0.41.0 (deprecated 0.37.0); max_circuits() now returns None
-    order: 9
+    order: 4.8               # before the primitives changes (5+): a removed max_shots often feeds default_shots
     detect_primary:
       - ".max_shots"                  # IBMBackend attribute — removed 0.41.0 (also SamplerOptions field is default_shots, not max_shots)
       - ".max_experiments"            # IBMBackend attribute — removed 0.41.0
@@ -497,7 +552,7 @@ changes:
   - id: service-backend-lookup
     title: "QiskitRuntimeService.get_backend() -> backend(), and name is now required"
     domain: account-channel
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "Backend lookup: `get_backend()` -> `backend(name)`"
+    guide: migrate-non-primitive-apis.md   # section: "Backend lookup: `get_backend()` -> `backend(name)`"
     status: active
     code_evidence: code
     applies_from: null
@@ -519,7 +574,7 @@ changes:
   - id: service-runtime-removed
     title: "QiskitRuntimeService.runtime attribute deprecated & removed"
     domain: account-channel
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "The `QiskitRuntimeService.runtime` attribute"
+    guide: migrate-non-primitive-apis.md   # section: "The `QiskitRuntimeService.runtime` attribute"
     status: active
     code_evidence: code
     applies_from: null
@@ -549,7 +604,7 @@ changes:
   - id: cloud-simulators-retired
     title: "IBM Quantum cloud simulators retired -> local simulator, with a commented-out real QPU"
     domain: misc-deprecations
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "Cloud simulators are retired: simulate locally, run on a QPU"
+    guide: migrate-non-primitive-apis.md   # section: "Cloud simulators are retired: simulate locally, run on a QPU"
     status: active
     code_evidence: code
     applies_from: null
@@ -588,7 +643,7 @@ changes:
   - id: execution-mode
     title: "Execution binding: backend=/session= -> mode=, backend-name strings & service= removed"
     domain: execution
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "Execution binding: `backend=` / `session=` -> `mode=`"
+    guide: migrate-non-primitive-apis.md   # section: "Execution binding: `backend=` / `session=` -> `mode=`"
     status: active
     code_evidence: code
     applies_from: null
@@ -619,11 +674,11 @@ changes:
   - id: session-from-id-backend
     title: "Session.from_id(): backend param removed (single-backend sessions), service became required in 0.28.0"
     domain: execution
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "`Session.from_id()`: no `backend`, and `service` is required"
+    guide: migrate-non-primitive-apis.md   # section: "`Session.from_id()`: no `backend`, and `service` is required"
     status: active
     code_evidence: code
     applies_from: null
-    applies_to: null         # backend= deprecated 0.15.0 and since removed; service optional through 0.26.0, required from 0.28.0 — trigger-driven (from_id(...))
+    applies_to: null         # backend= deprecated 0.15.0, removed 0.23.0; service required 0.15.0, optional 0.15.1-0.27.x, required from 0.28.0 — trigger-driven (from_id(...))
     order: 2.6
     detect_primary:
       - "from_id("                   # Session.from_id() — the backend= arg was removed (verified absent on 0.49.0); service is required from 0.28.0
@@ -632,12 +687,12 @@ changes:
     note: >
       Apply the "`Session.from_id()`: no `backend`, and `service` is required" section of the guide. `Session.from_id()`'s
       `backend` parameter was DEPRECATED in 0.15.0 (a session is bound to a single backend)
-      and has since been REMOVED — on 0.49.0 the signature is
+      and REMOVED in 0.23.0 (verified against the 0.22.0 and 0.23.0 wheels) — the current signature is
       `from_id(session_id, service, use_fractional_gates=False, calibration_id=None)`, so
       passing `backend=` raises TypeError. Mechanical: drop the `backend` argument, keep
       `session_id` and `service`. IMPORTANT — `service` was NOT always required: briefly
       required in 0.15.0, reverted to optional in 0.15.1, stayed optional (deprecation
-      warning added in 0.23.0) through at least 0.26.0, and only became a required
+      warning added in 0.23.0) through 0.27.x, and only became a required
       positional parameter in 0.28.0 (2024-08-15). A `from_id(session_id)` call with no
       `service` is only broken relative to the current/target runtime (>= 0.28.0) — flag it
       as a version-threshold issue, not as "always broken"/"pre-existing bug regardless of
@@ -648,8 +703,8 @@ changes:
   - id: session-open-removed
     title: "service.open() and IBMBackend.open_session()/close_session() removed -> the Session class"
     domain: execution
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "Opening a session: `service.open()` and `backend.open_session()`"
-    companion_guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-v1-to-client-side-primitives.md
+    guide: migrate-non-primitive-apis.md   # section: "Opening a session: `service.open()` and `backend.open_session()`"
+    companion_guide: migrate-v1-to-client-side-primitives.md
     status: active
     code_evidence: code
     applies_from: null
@@ -684,9 +739,9 @@ changes:
   - id: session-backend-consistency
     title: "A primitive inside a Session/Batch context manager must use the session's backend"
     domain: execution
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "One backend per session"
+    guide: migrate-non-primitive-apis.md   # section: "One backend per session"
     status: active
-    code_evidence: code
+    code_evidence: correlation   # see the comment below — no single substring is decisive
     applies_from: null
     applies_to: "0.34.0"     # the check was ADDED in 0.34.0; older code may rely on the old silent job-mode behavior
     order: 2.55
@@ -719,8 +774,8 @@ changes:
   - id: runtimejob-and-primitive-id
     title: "RuntimeJob -> RuntimeJobV2 (status() returns str), and program_id -> primitive_id"
     domain: jobs-results
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "Job objects: `RuntimeJob` -> `RuntimeJobV2` and `program_id` -> `primitive_id`"
-    companion_guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-v1-to-client-side-primitives.md
+    guide: migrate-non-primitive-apis.md   # section: "Job objects: `RuntimeJob` -> `RuntimeJobV2` and `program_id` -> `primitive_id`"
+    companion_guide: migrate-v1-to-client-side-primitives.md
     status: active
     code_evidence: code
     applies_from: null
@@ -740,13 +795,14 @@ changes:
       become a string comparison (the client-side guide's "Job status" section shows this).
       Separately, `RuntimeJob.program_id` was renamed to `primitive_id` (deprecated
       0.24.0, removed 0.30.0) — a mechanical rename. NOTE the `primitive_id` VALUE itself
-      also changed on the client-side hop (server-side reports `executor`); that value
-      change belongs to `server-to-client`, this entry only covers the method rename.
+      also changed on the client-side hop (client-side jobs report `executor`; server-side
+      jobs reported `sampler`/`estimator`); that value change belongs to `server-to-client`,
+      this entry only covers the attribute rename.
 
   - id: runtime-options-deprecated
     title: "RuntimeOptions class deprecated (was only for custom programs)"
     domain: programs
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "The `RuntimeOptions` class"
+    guide: migrate-non-primitive-apis.md   # section: "The `RuntimeOptions` class"
     status: active
     code_evidence: code
     applies_from: null
@@ -765,9 +821,9 @@ changes:
       selection now lives in the primitive's `mode=`. Flag — do not silently delete.
 
   - id: job-management-removed
-    title: "Job-management churn: check_pending_jobs() removed, queue_usage()/queue_info() gone"
+    title: "Job-management churn: check_pending_jobs() removed, queue_position()/queue_info()/queue_usage() gone"
     domain: jobs-results
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "Queue and job-management helpers"
+    guide: migrate-non-primitive-apis.md   # section: "Queue and job-management helpers"
     status: active
     code_evidence: code
     applies_from: null
@@ -777,15 +833,16 @@ changes:
       - "check_pending_jobs"         # removed 0.42.0
       - "queue_usage"                # RuntimeJob.queue_usage() — deprecated, not supported on the new platform
       - "queue_info"                 # RuntimeJob.queue_info() — no equivalent on RuntimeJobV2 (real or LocalRuntimeJob)
+      - "queue_position"             # RuntimeJob.queue_position() — not supported on RuntimeJobV2
     detect_secondary: []
     note: >
       Apply the "Queue and job-management helpers" section of the guide. `check_pending_jobs()`
       was REMOVED in 0.42.0; `RuntimeJob.queue_usage()` is deprecated and NOT supported
-      on the new IBM Quantum Platform; `RuntimeJob.queue_info()` has NO equivalent on
+      on the new IBM Quantum Platform; `RuntimeJob.queue_position()` and `RuntimeJob.queue_info()` have NO equivalent on
       `RuntimeJobV2` (confirmed absent from both the real-service job class and
       `LocalRuntimeJob` by introspection and against the current API reference — raises
-      `AttributeError` either way, session/batch-wrapped or not). All three are
-      flag-and-remove (no drop-in); for `queue_info()` the closest available signal is
+      `AttributeError` either way, session/batch-wrapped or not). All four are
+      flag-and-remove (no drop-in); for the queue helpers the closest available signal is
       `job.status() == 'QUEUED'` (no position/ETA). IMPORTANT: `delete_job()` is
       intentionally NOT covered here — it was removed in 0.42.0 but REINTRODUCED and
       supported on the new platform in 0.45.0, so current code using it is fine; do not
@@ -794,7 +851,7 @@ changes:
   - id: noiselearner-result-accessors
     title: "NoiseLearnerResult/LayerError .generators/.rates removed -> .error; classes moved to results package"
     domain: jobs-results
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "Noise-learner results: `.generators` / `.rates` -> `.error`"
+    guide: migrate-non-primitive-apis.md   # section: "Noise-learner results: `.generators` / `.rates` -> `.error`"
     status: active
     code_evidence: code
     applies_from: null
@@ -830,12 +887,12 @@ changes:
   - id: noiselearner-post-selection
     title: "NoiseLearnerV3 post_selection option renamed -> bit_flip_checks.post_circuit"
     domain: misc-deprecations
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "Noise learning: `post_selection` -> `bit_flip_checks.post_circuit`"
+    guide: migrate-non-primitive-apis.md   # section: "Noise learning: `post_selection` -> `bit_flip_checks.post_circuit`"
     status: active
     code_evidence: code
     applies_from: "0.49.0"   # client-side-only option; deprecated 0.49.0 (guide-grounded — see note)
     applies_to: null
-    order: 9.5
+    order: 6.2               # AFTER noiselearner-to-v3 (6.1): a client-side-only NoiseLearnerV3 option
     # `NoiseLearnerV3` is NOT a primitive, so this option rename is a non-primitive change even
     # though it surfaces alongside the client-side (hop-B) primitives migration. `post_selection`
     # is the decisive token: it exists ONLY on the client-side `NoiseLearnerV3Options`
@@ -859,12 +916,12 @@ changes:
   - id: pulse-surface-removed
     title: "Pulse surface removed: backend.defaults(), PulseBackendConfiguration/PulseDefaults, channel methods"
     domain: misc-deprecations
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "Pulse-level access"
+    guide: migrate-non-primitive-apis.md   # section: "Pulse-level access"
     status: active
     code_evidence: code
     applies_from: null
     applies_to: "0.41.0"     # backend.defaults() removed 0.41.0 (dep 0.38.0); PulseBackendConfiguration/PulseDefaults removed 0.37.0 (Qiskit 2.0)
-    order: 8.5
+    order: 3.5
     detect_primary:
       - "PulseBackendConfiguration"  # removed 0.37.0 (Qiskit 2.0) -> QasmBackendConfiguration
       - "PulseDefaults"              # backend defaults no longer needed for the Target
@@ -888,12 +945,12 @@ changes:
   - id: pulse-gates-unsupported
     title: "Pulse gates no longer supported by the service (3 February 2025) -> fractional gates"
     domain: misc-deprecations
-    guide: .claude/skills/migrate-qiskit-ibm-runtime/migrate-non-primitive-apis.md   # section: "Pulse gates are no longer supported"
+    guide: migrate-non-primitive-apis.md   # section: "Pulse gates are no longer supported"
     status: active
     code_evidence: code
     applies_from: null
     applies_to: null         # a SERVICE removal (3 February 2025), not tied to a client release — trigger-driven
-    order: 8.6               # immediately after pulse-surface-removed (8.5): same withdrawal, service side
+    order: 3.6               # immediately after pulse-surface-removed (3.5): same withdrawal, service side
     # Substring care: "RZXCalibrationBuilder" also catches the "...NoEcho" variant, and does NOT
     # contain "RXCalibrationBuilder" (RZX vs RX), so both names are needed. On a CURRENT stack these
     # symbols raise ImportError/ModuleNotFoundError (qiskit.pulse, add_calibration and the

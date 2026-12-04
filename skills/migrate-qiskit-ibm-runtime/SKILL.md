@@ -1,6 +1,6 @@
 ---
 name: migrate-qiskit-ibm-runtime
-description: Migrate a qiskit-ibm-runtime workload from any older version up to the latest release — and, when the installed runtime supports it, onward to the client-side (Executor-backed) SamplerV2/EstimatorV2. Primitives are the bulk (V1 primitives -> V2 interface, and server-side V2 -> client-side V2), but it also routes non-primitive breaking changes (auth/channel, backend.run(), result streaming, custom programs). Use when the user runs /migrate-qiskit-ibm-runtime, or asks to migrate/upgrade/port qiskit-ibm-runtime code, to move off the V1 primitives (quasi_dists/.values/pre-pub .run(...)), or to the client-side / Executor-backed / directed-execution-model / executor_sampler/executor_estimator primitives.
+description: Migrate a qiskit-ibm-runtime workload from any older version up to the latest release — and, when the installed runtime supports it, onward to the client-side (Executor-backed) V2 Sampler/Estimator. Primitives are the bulk (V1 primitives -> V2 interface, and server-side V2 -> client-side V2), but it also routes non-primitive breaking changes (auth/channel, backend.run(), result streaming, custom programs). Use when the user runs /migrate-qiskit-ibm-runtime, or asks to migrate/upgrade/port qiskit-ibm-runtime code, to move off the V1 primitives (quasi_dists/.values/pre-pub .run(...)), or to the client-side / Executor-backed / directed-execution-model / executor_sampler/executor_estimator primitives.
 ---
 
 # migrate-qiskit-ibm-runtime
@@ -26,8 +26,8 @@ description: Migrate a qiskit-ibm-runtime workload from any older version up to 
 
   PRIMITIVES ARE THE BULK. Primitives are the primary interface, so primitive
   changes dominate a real migration. The non-primitive domains (account-channel,
-  execution, programs, misc-deprecations) are authored too, grounded in the shared
-  migrate-non-primitive-apis.md guide. A change can still be marked `placeholder`
+  execution, programs, jobs-results, misc-deprecations) are authored too, grounded in
+  the shared migrate-non-primitive-apis.md guide. A change can still be marked `placeholder`
   (detected + reported, not edited) when it is routed before its actions are
   written — Phase 3 handles that, but no change ships as a placeholder today.
 
@@ -39,7 +39,8 @@ description: Migrate a qiskit-ibm-runtime workload from any older version up to 
       SamplerV2/EstimatorV2 in favor of them, and grounded in a PUBLISHED
       migration guide (registry `url` / `companion_url`) like any hop-A change.
       Run hop A before hop B, and attempt hop B only when the INSTALLED runtime
-      is >= 0.50.0.
+      is >= 0.50.0. From 0.52.0 the top-level Sampler/Estimator names resolve to
+      the client-side classes; on 0.50.x/0.51.x they are still server-side.
 
   STRUCTURE
   ─────────
@@ -54,18 +55,21 @@ description: Migrate a qiskit-ibm-runtime workload from any older version up to 
     does not depend on the guide).
   Phase 7 — Report what changed, what was flagged, and what to test.
 
-  FILE PATHS (relative to repo root)
-    Registry: .claude/skills/migrate-qiskit-ibm-runtime/registry.yaml
+  FILE PATHS
+    All paths (this registry, and every `guide` / `companion_guide` in it) are
+    relative to THIS SKILL'S DIRECTORY — the folder containing this SKILL.md —
+    so they resolve wherever the skill is installed.
+    Registry: registry.yaml
 -->
 
 ## Instructions
 
 You are migrating a **qiskit-ibm-runtime** workload from an older version up to the **latest
 release**, and — when the installed runtime supports it — onward to the new **client-side**
-(Executor-backed) `SamplerV2` / `EstimatorV2`. The workload may exercise many breaking changes
+(Executor-backed) V2 `Sampler` / `Estimator`. The workload may exercise many breaking changes
 across releases; each is a *change* described in `registry.yaml`, grouped by *domain*
-(**primitives** are the bulk; account-channel, execution, programs, and misc-deprecations are the
-rest). Your edits must be grounded in the selected change's guide — a local file, or a live `url`
+(**primitives** are the bulk; account-channel, execution, programs, jobs-results, and
+misc-deprecations are the rest). Your edits must be grounded in the selected change's guide — a local file, or a live `url`
 for the documented ones — not in general knowledge. Follow these phases in order. Do not skip
 Phase 1.
 
@@ -73,7 +77,8 @@ Phase 1.
 
 ### Phase 1: Read the registry and determine scope + versions
 
-Read `.claude/skills/migrate-qiskit-ibm-runtime/registry.yaml`. It enumerates every supported
+Read `registry.yaml` in this skill's directory (the folder containing this file). Every `guide` /
+`companion_guide` path in it is relative to that same directory. It enumerates every supported
 change with its domain, version window, detection triggers, grounding source, and status. Read
 `target_rule` in full — it defines the **two-layer destination** (hop A = latest documented API;
 hop B = client-side primitives, released in `0.50.0`, grounded in a published guide) — and note
@@ -91,13 +96,19 @@ Parse `$ARGUMENTS` for up to three things:
 **Determine the source and target versions** (opportunistic — a precise source version is *not*
 required):
 - **Source (lower bound on age).** Infer how old the code is from the **oldest** deprecated form
-  still present: e.g. `IBMSampler`/`IBMEstimator` ⇒ pre-0.5, `auth=` ⇒ pre-0.3, `IBMRuntimeService`
+  still present: e.g. `IBMSampler` ⇒ pre-0.5, `IBMEstimator` ⇒ pre-0.6, `auth=` ⇒ pre-0.3, `IBMRuntimeService`
   ⇒ pre-0.6, `circuit_indices` ⇒ pre-0.15, `quasi_dists`/`.values` ⇒ the V1 era (pre-0.28),
-  `backend.run(` ⇒ pre-0.35, `channel="ibm_quantum"` ⇒ pre-0.42. Accept a user-supplied source
-  version if given. If nothing pins it, say so and proceed on trigger matches alone.
+  `backend.run(` ⇒ pre-0.35, `channel="ibm_quantum"` ⇒ pre-0.42. Also check the project's
+  dependency pins (`requirements*.txt`, `pyproject.toml`, lock files) for the version it was
+  written against. Accept a user-supplied source version if given. If nothing pins it, say so and
+  proceed on trigger matches plus the confirmed secondary matches described in Phase 2.
 - **Target.** Read the **installed** `qiskit-ibm-runtime` version (e.g.
   `python -c "import qiskit_ibm_runtime as q; print(q.__version__)"`). This fixes the latest
   reachable API and decides whether **hop B** (client-side primitives, `>= 0.50.0`) is available.
+  Also note whether the target is `>= 0.52.0`: from that release the top-level
+  `from qiskit_ibm_runtime import Sampler` / `Estimator` (and their `V2` aliases) give you the
+  client-side classes, while on 0.50.x / 0.51.x they are still server-side. The `server-to-client`
+  registry entry says how this changes the import rewrites.
   If the package isn't installed, note that hop B can't be verified and continue with what you can.
 
 ---
@@ -106,15 +117,21 @@ required):
 
 Grep the scoped code against **every change's `detect_primary` and `detect_secondary`** lists.
 
-- A `detect_primary` match (usually the import source or a symbol absent from modern code)
-  **assigns** the change.
+- A `detect_primary` match — a **trigger** — (usually the import source or a symbol absent from
+  modern code) **assigns** the change.
 - A `detect_secondary` match is broad and corroborating only — record the file path, line number,
   and the **literal matched line's text**, and carry it forward so the user can eyeball-confirm a
-  genuine usage. Never assign a change on a secondary match alone.
-- **Include a change if EITHER a trigger matches OR the inferred source version falls in
-  `[applies_from, applies_to)`.** For a `code_evidence: environment` change (state not visible by
-  grepping source, e.g. which fake-backend classes exist), rely on the version window and **say so**
-  rather than staying silent.
+  genuine usage. Never assign a change on the substring match alone.
+- **Include a change if ANY of these holds:**
+  1. a trigger matches;
+  2. the inferred source version falls in `[applies_from, applies_to)`;
+  3. a `detect_secondary` line matches **and reading the surrounding code confirms** the usage the
+     change targets. This is the only code-based route for a change with an **empty**
+     `detect_primary` (`code_evidence: environment` or `correlation`, e.g. a V1 `FakeProvider`, or a
+     primitive given a different backend inside `with Session(...)`). With an unpinned source
+     version, those changes would otherwise never be selected, so always read their secondary hits.
+  Say which route included each change (trigger, version window, or confirmed secondary), and for
+  a non-`code` change say that it was not detected by a decisive grep.
 - Apply each change's `already_migrated` substrings as an **early exit**: a usage already on the
   destination (e.g. importing from `executor_sampler` / `executor_estimator`) is reported and
   skipped, unless there are still un-migrated usages elsewhere.
@@ -129,13 +146,17 @@ checklist items actually apply.
 
 ### Phase 3: Dispatch and ground in each change's guide
 
-Process detected changes in `order` (ascending), which puts documented **hop-A** changes before the
-client-side **hop-B** destination. For each:
+Process detected changes in `order` (ascending). Every hop-A change sorts before the client-side
+**hop-B** `server-to-client` change, so code that a hop-A change writes (for example a
+`backend.run()` rewritten into a primitive call) still gets moved to the client side. Only the
+changes that require the client-side primitives (`noiselearner-*`) come after it. For each:
 
 - If its `status` is `placeholder`, **or** its guide source cannot be resolved (no `url` and the
   local `guide` file is missing or absent), **report the change as recognized but not yet supported
-  and make no edits for it.** Say what would migrate and that the actions are not authored yet. This
-  is how the non-primitive domains behave until their guides are written.
+  and make no edits for it.** Say what would migrate and that the actions are not authored yet.
+  This applies to any domain: it depends only on the entry's `status` and whether its guide
+  resolves. Every current entry is `active`, so if a guide fails to resolve, report a missing file
+  rather than an unsupported change.
 - Otherwise resolve the grounding: **if the entry has a `url`, fetch it** (WebFetch, or the
   `qiskit-docs` MCP tools `search_docs_tool` / `get_page_tool`); **otherwise read the local `guide`
   file** in full. Each change has **exactly one** of the two — a published page, or a local guide
@@ -172,9 +193,13 @@ editing discipline (it holds for any change):
   line** so only the migrated names move to their new modules while unrelated names
   (`QiskitRuntimeService`, `Batch`, `Session`, `NoiseLearnerV3`, …) stay on the original import.
 - Preserve any aliases (`SamplerV2 as Sampler`) and the code that depends on them.
+- Keep the imported **name** unless the rewrite explicitly changes it. If a rewrite does rename a
+  class, rename every use of it in that file in the same edit, so no call site constructs a name
+  the file no longer imports.
 
-Any change-specific import caveat (for example, "don't collapse to the future top-level form") comes
-from the guide and the registry entry's `note` — surface it, don't hard-code it here.
+Any change-specific import caveat (for example, which top-level imports are already client-side on
+the installed version) comes from the guide and the registry entry's `note` — surface it, don't
+hard-code it here.
 
 ---
 
@@ -230,21 +255,42 @@ removed non-primitive surface like `backend.run()`) generally won't even import 
 `qiskit-ibm-runtime`, so run these checks only **after** the legacy forms have been normalized and
 rewritten — never against the original code to conclude the migration failed.
 
-- **Imports resolve.** In the project environment, confirm
-  `from qiskit_ibm_runtime.executor_sampler import SamplerV2` and
-  `from qiskit_ibm_runtime.executor_estimator import EstimatorV2` import cleanly. If they fail with
-  `ModuleNotFoundError`, the installed `qiskit-ibm-runtime` predates the client-side implementations
-  (registry `min_runtime_version`: 0.50.0) — report the required upgrade and stop short of claiming
-  the client-side (hop-B) migration is complete.
-- **No server-side primitive is left behind.** As of 0.50.0 the server-side `SamplerV2` /
-  `EstimatorV2` classes are **deprecated** and
-  constructing one emits a `DeprecationWarning` naming `qiskit_ibm_runtime.executor_sampler.Sampler`
-  / `qiskit_ibm_runtime.executor_estimator.Estimator` as the replacement. If that warning appears
-  while verifying, a hop-B usage was missed: find the remaining server-side construction and migrate
-  it. The "have no effect in local testing mode" options warning below means the same thing.
-- **Option paths are valid.** For any options the code sets, construct the primitive against a fake
-  backend (e.g. `SamplerV2(mode=FakeManilaV2(), options=...)`) and run a small circuit through it to
-  catch renamed/invented attributes before the user hits them at run time. Prefer a **small** fake
+- **Imports resolve.** In the project environment, run:
+  ```python
+  import qiskit_ibm_runtime as q
+  from qiskit_ibm_runtime.executor_sampler import Sampler
+  from qiskit_ibm_runtime.executor_estimator import Estimator
+  print(q.__version__, "top-level is client-side:", q.Sampler is Sampler and q.Estimator is Estimator)
+  ```
+  If the `executor_*` imports raise `ImportError` (which includes `ModuleNotFoundError`), the
+  installed `qiskit-ibm-runtime` predates the client-side implementations (registry
+  `min_runtime_version`: 0.50.0): report the required upgrade and stop short of claiming the
+  client-side (hop-B) migration is complete. The last line tells you which world the migrated code
+  runs in: `True` on 0.52.0 and later, where top-level imports are client-side too, and `False` on
+  0.50.x / 0.51.x, where any remaining top-level `Sampler` / `SamplerV2` import is still
+  server-side. Each `executor_*` module also exports a `V2`-suffixed alias of the same class, so
+  migrated code may import either name.
+- **No server-side primitive is left behind.** As of 0.50.0 the server-side V2 classes are
+  **deprecated**, and constructing one emits a `DeprecationWarning` that starts "The SamplerV2 class
+  is deprecated" (or "The EstimatorV2 class…") and names
+  `qiskit_ibm_runtime.executor_sampler.Sampler` / `qiskit_ibm_runtime.executor_estimator.Estimator`
+  as the replacement. On 0.52.x, importing the old `qiskit_ibm_runtime.sampler` /
+  `qiskit_ibm_runtime.estimator` modules also warns that the import is non-public and will be
+  removed in 0.53.0. Run the verification with warnings shown (`python -W always ...`). If either
+  warning appears, a hop-B usage was missed: find the remaining server-side import or construction
+  (top-level on 0.50.x / 0.51.x; `qiskit_ibm_runtime.server_side` or the old modules on 0.52.0+) and
+  migrate it. The "have no effect in local testing mode" options warning below means the same thing.
+  The client-side classes emit neither warning (confirmed on 0.52.1).
+- **Option paths are valid.** For any options the code sets, construct the client-side primitive
+  against a fake backend and run a small circuit through it to
+  catch renamed/invented attributes before the user hits them at run time:
+  ```python
+  from qiskit_ibm_runtime.executor_sampler import Sampler
+  from qiskit_ibm_runtime.fake_provider import FakeManilaV2
+
+  sampler = Sampler(mode=FakeManilaV2(), options=...)   # the options the migrated code sets
+  ```
+  Prefer a **small** fake
   backend here regardless of which QPU the workload targets — this step checks option paths, and
   mitigation now really runs locally (see below), so a 100+ qubit fake device buys nothing and can
   exhaust memory.
@@ -306,11 +352,13 @@ not over-claim:
     qubits) or a noiseless `AerSimulator`, and Cliffordize as below. On a noiseless backend, ZNE has
     nothing to extrapolate from and warns "No positive, finite standard errors were found; falling
     back to an unweighted fit" — benign, and expected there.
-  - **The deprecated server-side primitives still ignore these options locally.**
-    `qiskit_ibm_runtime.SamplerV2` / `EstimatorV2` on a fake backend emit `UserWarning: Options
-    {...} have no effect in local testing mode` and return the unmitigated value (confirmed on
-    0.50.0). Treat that warning as a **signal you are verifying pre-hop-B code**, not as benign: the
-    migration to the `executor_*` primitives is incomplete.
+  - **The deprecated server-side primitives still ignore these options locally.** The server-side
+    classes (top-level `qiskit_ibm_runtime.SamplerV2` / `EstimatorV2` on 0.50.x / 0.51.x;
+    `qiskit_ibm_runtime.server_side.SamplerV2` / `EstimatorV2` on 0.52.0 and later) emit
+    `UserWarning: Options {...} have no effect in local testing mode` on a fake backend and return
+    the unmitigated value (confirmed on 0.50.0 and 0.52.1). Treat that warning as a **signal you
+    are verifying pre-hop-B code**, not as benign: the migration to the client-side primitives is
+    incomplete.
 - **`NoiseLearnerV3` has no local testing mode.** If your migration added an explicit noise-learning
   step (the guide's PEA/PEC section), you **cannot** run `NoiseLearnerV3` against a fake backend to
   verify it: its `mode` accepts only a real `Backend`, `Session`, or `Batch`, so there is no
@@ -322,10 +370,13 @@ not over-claim:
   API-reference-verified only, not executed.
 - **`Session`/`Batch` CAN be constructed and run locally against a fake backend** — unlike
   `NoiseLearnerV3` above, do not skip this. `Session(fake_backend)` / `Batch(fake_backend)`
-  construct without contacting any service, and `SamplerV2(mode=session)` /
-  `SamplerV2(mode=batch)` run exactly like passing the backend directly — local testing mode has no
-  session/batch concept, so it silently ignores the wrapper and executes locally (confirmed against
-  0.50.0: the returned job is a `LocalRuntimeJob`, no warning is emitted). This does **not** verify
+  construct without contacting any service, and the client-side `Sampler(mode=session)` /
+  `Sampler(mode=batch)` (imported from `qiskit_ibm_runtime.executor_sampler`, as above) run exactly
+  like passing the backend directly — local testing mode has no session/batch concept, so it
+  silently ignores the wrapper and executes locally (confirmed against 0.50.0 and 0.52.1: the
+  returned job is a `LocalRuntimeJob`, and the client-side class emits no warning). If a
+  `DeprecationWarning` *does* appear here, the primitive is still the server-side class — see "No
+  server-side primitive is left behind" above. This does **not** verify
   session/batch semantics (queueing, `max_time`, sharing a backend lock across jobs) — only the
   *option paths and call syntax* around `mode=session` / `mode=batch`, same as any other fake-backend
   check. Use it to confirm the migrated `Session`/`Batch` construction and the primitive calls inside
@@ -345,11 +396,13 @@ not over-claim:
 
 Summarize in plain prose:
 
-1. **Versions** — the inferred source version (or "unpinned"), the installed/target version, and
-   whether the client-side **hop B** is available (`>= 0.50.0`).
-2. **Change(s) applied** — grouped by `domain`, which change each file was assigned to, and any file
-   reported as already-migrated or recognized-but-placeholder (non-primitive domains that were
-   detected but whose actions aren't authored yet).
+1. **Versions** — the inferred source version (or "unpinned"), the installed/target version,
+   whether the client-side **hop B** is available (`>= 0.50.0`), and whether top-level
+   `Sampler` / `Estimator` imports are client-side on the target (`>= 0.52.0`).
+2. **Change(s) applied** — grouped by `domain`, which change each file was assigned to and by which
+   route (trigger, version window, or confirmed secondary match), and any file reported as
+   already-migrated or recognized-but-placeholder (a change whose registry `status` is
+   `placeholder`).
 3. **Files changed** and the import rewrites made.
 4. **Applied automatically** — each fix, with the guide table row (and change `id`) it came from.
 5. **Needs your decision** — each flagged item, why it can change results, and the proposed change
@@ -357,8 +410,10 @@ Summarize in plain prose:
 6. **Verification** — what passed, what was skipped and why.
 7. **Before you run** — that the migration proceeded in two layers: **hop A** brought the code to the
    latest documented API, **hop B** adopted the client-side primitives — the destination IBM
-   recommends as of 0.50.0, which deprecates the server-side `SamplerV2`/`EstimatorV2`. Remind that
-   client-side jobs may take longer (offer INFO logging if not already added).
+   recommends as of 0.50.0, which deprecates the server-side V2 primitives. If the target is
+   `>= 0.52.0` and top-level imports were left in place, say that they are client-side on that
+   version but would be server-side on 0.50.x / 0.51.x. Remind that client-side jobs may take longer
+   (offer INFO logging if not already added).
 
 Do not claim the workload is fully migrated if any flagged item is unresolved, verification was
-skipped, or a detected non-primitive change is still a placeholder — say exactly what remains.
+skipped, or a detected change is still a placeholder — say exactly what remains.
