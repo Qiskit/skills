@@ -14,6 +14,9 @@ The primitives themselves have their own guides:
   — if you already use the V2 interface and want the Executor-backed implementation.
 - [Migrate older SamplerV2 and EstimatorV2 option forms](migrate-older-v2-primitives.md)
   — if you pass a flat options dict or `optimization_level`.
+- [Keep client-side primitive and Executor code current](migrate-after-client-side-primitives.md)
+  — for primitive-side changes that land after the move to the client-side primitives, such as
+  removed result modules and `QuantumProgram` imports.
 
 ## Do you need this guide?
 
@@ -41,6 +44,9 @@ You do if any of the following appear in your code:
   (`PulseDefaults`, `backend.drive_channel(...)`).
 - `.generators` / `.rates` read from a noise-learner result, or a `post_selection` option on
   `NoiseLearnerV3`.
+- An import from `qiskit_ibm_runtime.utils.noise_learner_result`.
+- `DynamicCircuitInstructionDurations`, or a `durations=` argument to `PadDynamicalDecoupling`,
+  `PadDelay`, or the dynamic-circuit scheduling analysis passes.
 
 ## What this guide covers
 
@@ -62,11 +68,12 @@ You do if any of the following appear in your code:
 | Jobs | `RuntimeJob` → `RuntimeJobV2`; `status()` returns a string | [Job objects](#job-objects-runtimejob--runtimejobv2-and-program_id--primitive_id) |
 | Jobs | Queue introspection helpers removed | [Queue and job-management helpers](#queue-and-job-management-helpers) |
 | Jobs | Noise-learner `.generators` / `.rates` moved behind `.error` | [Noise-learner results](#noise-learner-results-generators--rates--error) |
-| Options | `NoiseLearnerV3`'s `post_selection` renamed | [Noise learning](#noise-learning-post_selection--bit_flip_checkspost_circuit) |
+| Options | `NoiseLearnerV3`'s `post_selection` renamed, then removed | [Noise learning](#noise-learning-post_selection--bit_flip_checkspost_circuit) |
 | Backend | `get_backend()` removed; `name` is now required | [Backend lookup](#backend-lookup-get_backend--backendname) |
 | Backend | `max_shots` / `max_experiments` removed; `max_circuits` returns `None` | [Backend limits](#backend-limits-max_shots-max_experiments-max_circuits) |
 | Backend | Cloud simulators retired; simulate locally | [Cloud simulators](#cloud-simulators-are-retired-simulate-locally-run-on-a-qpu) |
 | Backend | V1 fake backends removed | [Fake V1 backends](#fake-v1-backends-and-fakeprovider) |
+| Transpiler | `DynamicCircuitInstructionDurations` and `durations=` removed | [Scheduling passes](#scheduling-passes-durations--target) |
 
 ---
 
@@ -477,8 +484,8 @@ Two related changes to noise-learner results:
   unchanged; only the path to them is longer.
 - `NoiseLearnerResult`, `LayerError`, and `PauliLindbladError` **moved to the
   `qiskit_ibm_runtime.results` package in 0.48.0**. The old
-  `qiskit_ibm_runtime.utils.noise_learner_result` path still resolves but emits a
-  `DeprecationWarning`.
+  `qiskit_ibm_runtime.utils.noise_learner_result` path was deprecated then and **removed in
+  0.52.0**, where importing it raises `ModuleNotFoundError`.
 
 A `NoiseLearnerResult` holds `data` (a sequence of `LayerError`) and `metadata`, so the generators
 and rates are read per layer:
@@ -508,15 +515,16 @@ References:
 
 - [`qiskit_ibm_runtime.results`](https://quantum.cloud.ibm.com/docs/api/qiskit-ibm-runtime/results)
 - [IBM Quantum Compute client release notes](https://quantum.cloud.ibm.com/docs/api/qiskit-ibm-runtime/release-notes)
-  (0.36.0 removal of `generators` / `rates`; 0.48.0 package move)
+  (0.36.0 removal of `generators` / `rates`; 0.48.0 package move; 0.52.0 removal of the old path)
 - [Noise learning helper](https://quantum.cloud.ibm.com/docs/guides/noise-learning)
 
 ---
 
 ## Noise learning: `post_selection` → `bit_flip_checks.post_circuit`
 
-`NoiseLearnerV3`'s `post_selection` option was **deprecated in 0.49.0** and **renamed** — not
-removed — to `bit_flip_checks.post_circuit`. The two subtrees are structurally identical, both
+`NoiseLearnerV3`'s `post_selection` option was **deprecated in 0.49.0** in favor of
+`bit_flip_checks.post_circuit`, and **removed in 0.51.0**. On 0.51.0 and later, setting
+`post_selection` raises a `ValidationError`. The two subtrees are structurally identical, both
 carrying `enable`, `x_pulse_type`, and `strategy`, so this is a field-for-field path change with no
 effect on behavior.
 
@@ -527,11 +535,12 @@ This option exists only on `NoiseLearnerV3Options` (used by `NoiseLearnerV3`), n
 `NoiseLearnerOptions` (used by `NoiseLearner`).
 
 `NoiseLearner` only works with the legacy server-side primitives, and `NoiseLearnerV3`
-only works with Executor or client-side primitives (introduced in qiskit-ibm-runtime 0.50.0). See [Migrate from `NoiseLearner` to `NoiseLearnerV3`](https://quantum.cloud.ibm.com/docs/guides/migrate-to-noise-learner-v3) for information on whether you should migrate.
+only works with Executor or client-side primitives (introduced in qiskit-ibm-runtime 0.50.0).
+`NoiseLearner` itself is deprecated as of 0.51.0. See [Migrate from `NoiseLearner` to `NoiseLearnerV3`](https://quantum.cloud.ibm.com/docs/guides/migrate-to-noise-learner-v3) for information on whether you should migrate.
 
 
 ```python
-# Deprecated
+# Deprecated in 0.49.0, removed in 0.51.0
 options.post_selection.enable       = True
 options.post_selection.x_pulse_type = "..."
 options.post_selection.strategy     = "..."
@@ -550,6 +559,8 @@ References:
 
 - [Noise learning](https://quantum.cloud.ibm.com/docs/guides/noise-learning#noiselearnerv3)
 - [`NoiseLearnerV3` API reference](https://quantum.cloud.ibm.com/docs/api/qiskit-ibm-runtime/noise-learner-v3-noise-learner-v3)
+- [IBM Quantum Compute client release notes](https://quantum.cloud.ibm.com/docs/api/qiskit-ibm-runtime/release-notes)
+  (0.49.0 deprecation and 0.51.0 removal of `post_selection`; 0.51.0 `NoiseLearner` deprecation)
 
 ---
 
@@ -760,11 +771,63 @@ References:
 
 ---
 
+## Scheduling passes: `durations` → `target`
+
+The dynamic-circuit scheduling passes in `qiskit_ibm_runtime.transpiler.passes.scheduling` used to
+take instruction durations through a `durations=` argument, usually built with
+`DynamicCircuitInstructionDurations`. Both were **deprecated in 0.43.0** and **removed in
+0.51.0**. The passes now read durations from the backend's `Target`.
+
+```python
+# Removed in 0.51.0
+from qiskit_ibm_runtime.transpiler.passes.scheduling import (
+    ALAPScheduleAnalysis, PadDynamicalDecoupling, DynamicCircuitInstructionDurations,
+)
+durations = DynamicCircuitInstructionDurations.from_backend(backend)
+pm = PassManager([
+    ALAPScheduleAnalysis(durations),
+    PadDynamicalDecoupling(durations, dd_sequence),
+])
+
+# Current
+from qiskit_ibm_runtime.transpiler.passes.scheduling import (
+    ALAPScheduleAnalysis, PadDynamicalDecoupling,
+)
+pm = PassManager([
+    ALAPScheduleAnalysis(target=backend.target),
+    PadDynamicalDecoupling(target=backend.target, dd_sequences=dd_sequence),
+])
+```
+
+| # | Incompatible change | Migration action |
+| - | ------------------- | ---------------- |
+| 1 | `DynamicCircuitInstructionDurations(...)` or `DynamicCircuitInstructionDurations.from_backend(backend)` | Remove it, and pass `target=backend.target` to each scheduling pass that consumed it. |
+| 2 | `durations=` (or `durations` passed positionally) to `ALAPScheduleAnalysis`, `ASAPScheduleAnalysis`, `PadDelay`, `PadDynamicalDecoupling`, or a `BlockBasePadder` subclass | Replace it with `target=backend.target`. In 0.52.1 every one of these passes takes `target` and none takes `durations`. |
+| 3 | Hand-written durations that differ from the backend's (for example, custom gate lengths for a study) | There is no `durations` override any more. Flag it: this changes the schedule, so the user has to decide whether the backend's `Target` durations are acceptable, or build a modified `Target`. |
+
+**Only these `qiskit_ibm_runtime` passes changed.** Qiskit's own passes of the same names in
+`qiskit.transpiler.passes` (`PadDynamicalDecoupling`, `PadDelay`, `ALAPScheduleAnalysis`, and so
+on) still accept `durations` (checked on Qiskit 2.6.1). Check where a pass is imported from before
+you edit its arguments.
+
+Watch the positional form: the first positional parameter used to be `durations`, so a call such as
+`PadDynamicalDecoupling(durations, dd_sequence)` must become keyword arguments, not just lose its
+first argument.
+
+References:
+
+- [Dynamical decoupling with the scheduling passes](https://quantum.cloud.ibm.com/docs/guides/dynamical-decoupling-pass-manager)
+- [IBM Quantum Compute client release notes](https://quantum.cloud.ibm.com/docs/api/qiskit-ibm-runtime/release-notes)
+  (0.43.0 deprecation; 0.51.0 removal)
+
+---
+
 ## Related migrations
 
 - **Primitives.** [V1 → client-side primitives](migrate-v1-to-client-side-primitives.md),
-  [server-side → client-side](https://quantum.cloud.ibm.com/docs/guides/migrate-to-client-side-primitives), and
-  [older V2 option forms](migrate-older-v2-primitives.md).
+  [server-side → client-side](https://quantum.cloud.ibm.com/docs/guides/migrate-to-client-side-primitives),
+  [older V2 option forms](migrate-older-v2-primitives.md), and
+  [changes after the client-side move](migrate-after-client-side-primitives.md).
 - **Qiskit itself.** Several changes here follow from Qiskit 2.0 (pulse removal in particular); see
   the [Qiskit 2.0 migration guide](https://quantum.cloud.ibm.com/docs/migration-guides/qiskit-2.0).
 

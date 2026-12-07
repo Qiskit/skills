@@ -25,9 +25,11 @@ description: Migrate a qiskit-ibm-runtime workload from any older version up to 
   flagged and confirmed.
 
   PRIMITIVES ARE THE BULK. Primitives are the primary interface, so primitive
-  changes dominate a real migration. The non-primitive domains (account-channel,
-  execution, programs, jobs-results, misc-deprecations) are authored too, grounded in
-  the shared migrate-non-primitive-apis.md guide. A change can still be marked `placeholder`
+  changes dominate a real migration. Primitive-side changes that land after the move
+  to the client-side primitives (removed result modules, Executor `QuantumProgram`
+  imports) are grounded in migrate-after-client-side-primitives.md. The non-primitive
+  domains (account-channel, execution, programs, jobs-results, misc-deprecations) are
+  authored too, grounded in the shared migrate-non-primitive-apis.md guide. A change can still be marked `placeholder`
   (detected + reported, not edited) when it is routed before its actions are
   written — Phase 3 handles that, but no change ships as a placeholder today.
 
@@ -362,7 +364,10 @@ not over-claim:
 - **`NoiseLearnerV3` has no local testing mode.** If your migration added an explicit noise-learning
   step (the guide's PEA/PEC section), you **cannot** run `NoiseLearnerV3` against a fake backend to
   verify it: its `mode` accepts only a real `Backend`, `Session`, or `Batch`, so there is no
-  simulator path. Do not attempt to construct or run it locally. Instead, verify the noise-learning
+  simulator path. Do not attempt to construct or run it locally. This is the top-level
+  `qiskit_ibm_runtime.NoiseLearnerV3`, which is the class to use. Do not swap in the experimental
+  `executor_noise_learner.NoiseLearnerV3` (0.52.0) to get a local run, and do not recommend it.
+  Instead, verify the noise-learning
   code by checking it against the API reference —
   https://quantum.cloud.ibm.com/docs/api/qiskit-ibm-runtime/noise-learner-v3-noise-learner-v3.md
   — confirming the constructor, `run(instructions)` input shape, and the unique-layer helper are

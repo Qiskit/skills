@@ -248,7 +248,7 @@ changes:
       - "IBMInputValueError"
       - "job.primitive_id"
       - "job.inputs"
-      - "asdict("                    # asdict() on an options_models class is deprecated (0.49.0) -> options.model_dump()
+      - "asdict("                    # asdict() on an options_models class: deprecated 0.49.0, REMOVED 0.52.0 (TypeError) -> options.model_dump()
       - "shots_per_randomization"
     already_migrated:
       - "qiskit_ibm_runtime.executor_sampler"
@@ -302,10 +302,11 @@ changes:
       but different import paths. DO NOT assume they are equivalent just because they have the
       same names. Server-side primitive options live in `qiskit_ibm_runtime.options`, whereas
       client-side in `qiskit_ibm_runtime.options_models` (also top-level from 0.52.0). For example:
-      (2.1) `shots_per_randomization` means different things on the two paths: the SERVER-SIDE
-      `options.MeasureNoiseLearningOptions` keeps the field and deprecates only its INT form
-      (0.48.0 -> "auto"), while the CLIENT-SIDE `options_models` one REMOVES it entirely — so
-      "use auto" is NOT the client-side action; use the guide's Estimator table row instead.
+      (2.1) `shots_per_randomization` differs on the two paths: on the SERVER-SIDE
+      `options.MeasureNoiseLearningOptions` the INT form was deprecated in 0.48.0 and REJECTED
+      from 0.52.0 (`ValidationError`), and from 0.52.0 setting the field at all (even "auto") is
+      deprecated; the CLIENT-SIDE `options_models` one REMOVES the field entirely. So "use auto"
+      is never the client-side action; use the guide's Estimator table row instead.
       (It stays in `detect_secondary` because it still flags code needing this migration.)
       (2.2) SERVER-SIDE `options.EnvironmentOptions` class does NOT include `max_execution_time`, but
       the CLIENT-SIDE one (`options_models.EnvironmentOptions`) does. However, that field is
@@ -326,13 +327,18 @@ changes:
     status: active
     code_evidence: code
     applies_from: null
-    applies_to: null         # `NoiseLearner` is NOT removed (still present on 0.50.0) — trigger-driven, not version-gated
+    applies_to: null         # `NoiseLearner` is DEPRECATED (0.51.0) but NOT removed (still present on 0.52.1) — trigger-driven, not version-gated
     order: 6.1               # AFTER server-to-client (6): V3 only works once the code is on Executor / client-side Estimator
     # `NoiseLearnerV3` is not a primitive, but this change is COUPLED to the hop-B primitives
     # change in both directions (see note), which is why it sits immediately after it.
     # Substring care: "NoiseLearner(" does NOT match "NoiseLearnerV3(" and "NoiseLearnerOptions"
     # does NOT match "NoiseLearnerV3Options", so both are decisive; "import NoiseLearner" IS a
     # prefix of "import NoiseLearnerV3", so it is only corroborating.
+    # DESTINATION is the top-level `qiskit_ibm_runtime.NoiseLearnerV3` (module
+    # `noise_learner_v3`). 0.52.0 also added `qiskit_ibm_runtime.executor_noise_learner.NoiseLearnerV3`,
+    # a client-side implementation that is still EXPERIMENTAL: the top-level class remains the
+    # recommended one, so this skill has NO migration action toward the executor one. Do not add
+    # an import_rewrite to it, and do not treat the top-level class as something to move off.
     detect_primary:
       - "NoiseLearner("                       # the old class — decisive (V3 constructor does not match)
       - "NoiseLearnerOptions"                 # server-side options class — decisive (V3Options does not match)
@@ -366,7 +372,90 @@ changes:
       and results become `NoiseLearnerV3Results` / `PauliLindbladMap` instead of
       `NoiseLearnerResult` / `LayerError`. Boundaries: `.generators`/`.rates` -> `.error` on OLD
       results is `noiselearner-result-accessors`; the `post_selection` rename is
-      `noiselearner-post-selection`.
+      `noiselearner-post-selection`. `NoiseLearner` is deprecated as of 0.51.0. The destination is
+      the top-level `NoiseLearnerV3`: do NOT rewrite to, or recommend, the experimental
+      `executor_noise_learner.NoiseLearnerV3`, and leave any existing use of it unchanged.
+
+  # ─────── PRIMITIVES, after the client-side move (grounded in a local guide) ───────
+  #
+  # Primitive-side changes you still hit once code is on the client-side primitives:
+  # result-surface removals and Executor `QuantumProgram` imports. Grounded in the local
+  # `migrate-after-client-side-primitives.md`, one section per change (`# section:` comment).
+
+  - id: utils-modules-removed
+    title: "utils.estimator_pub_result and utils.json removed -> qiskit_ibm_runtime.results / qiskit_ibm_runtime.json"
+    domain: primitives
+    guide: migrate-after-client-side-primitives.md   # section: "Removed `utils` modules: `estimator_pub_result` and `json`"
+    status: active
+    code_evidence: code
+    applies_from: null
+    applies_to: "0.52.0"     # moved 0.48.0 (old paths deprecated), old paths removed 0.52.0
+    order: 5.65              # with the other job/result-surface changes
+    # Primitive-side (EstimatorPubResult is an Estimator result class), so it is grounded in the
+    # post-client-side guide, not the non-primitive one. Boundary: the third module removed at the
+    # same time, `utils.noise_learner_result`, stays with `noiselearner-result-accessors`, which
+    # already owns that import rewrite.
+    detect_primary:
+      - "utils.estimator_pub_result"
+      - "qiskit_ibm_runtime.utils.json"
+    detect_secondary:
+      - "from qiskit_ibm_runtime.utils import"   # e.g. `from qiskit_ibm_runtime.utils import json` — confirm which module
+      - "RuntimeEncoder"
+      - "RuntimeDecoder"
+      - "EstimatorPubResult"
+    import_rewrite:
+      - from: "from qiskit_ibm_runtime.utils.estimator_pub_result import EstimatorPubResult"
+        to:   "from qiskit_ibm_runtime.results import EstimatorPubResult"
+      - from: "from qiskit_ibm_runtime.utils.json import"     # RuntimeEncoder / RuntimeDecoder only
+        to:   "from qiskit_ibm_runtime.json import"
+    note: >
+      Apply the "Removed `utils` modules" section of the guide. Mechanical import-path changes.
+      `RuntimeEncoder` / `RuntimeDecoder` are the only public names of the old `utils.json`; if
+      the code imported anything else from it, that name was private — flag it rather than
+      guessing a new path.
+
+  - id: quantum-program-samplomatic
+    title: "QuantumProgram building blocks and draw_chunk_timings moved to samplomatic (deprecated imports)"
+    domain: primitives
+    guide: migrate-after-client-side-primitives.md   # section: "`QuantumProgram` building blocks moved to samplomatic"
+    status: active
+    code_evidence: code
+    applies_from: null
+    applies_to: null         # deprecated 0.50.0, NOT removed (old imports still work on 0.52.1) — trigger-driven
+    order: 5.8               # Executor-input surface (primitive-side); independent of the primitive hops
+    # Substring care: "QuantumProgramItem" is a prefix of "QuantumProgramItemResult", which must
+    # STAY on qiskit_ibm_runtime (as must QuantumProgram and QuantumProgramResult — qiskit_ibm_runtime
+    # subclasses the samplomatic base classes). `already_migrated` peels off samplomatic imports.
+    detect_primary:
+      - "CircuitItem"
+      - "SamplexItem"
+      - "DataTree"
+      - "ChunkPart"
+      - "ChunkSpan"
+      - "ChunkTiming"
+      - "draw_chunk_timings"
+    detect_secondary:
+      - "QuantumProgramItem"                     # confirm it is not QuantumProgramItemResult
+      - "qiskit_ibm_runtime.quantum_program"
+    already_migrated:
+      - "samplomatic.quantum_program"
+      - "samplomatic.visualization"
+    import_rewrite:
+      - from: "from qiskit_ibm_runtime.quantum_program import CircuitItem"   # likewise QuantumProgramItem, SamplexItem
+        to:   "from samplomatic.quantum_program import CircuitItem"
+      - from: "from qiskit_ibm_runtime.quantum_program.datatree import DataTree"
+        to:   "from samplomatic.quantum_program.datatree import DataTree"
+      - from: "from qiskit_ibm_runtime.results import ChunkTiming"          # likewise ChunkPart, ChunkSpan
+        to:   "from samplomatic.quantum_program import ChunkTiming"
+      - from: "from qiskit_ibm_runtime.visualization import draw_chunk_timings"
+        to:   "from samplomatic.visualization.draw_chunk_timings import draw_chunk_timings"
+    note: >
+      Apply the "`QuantumProgram` building blocks moved to samplomatic" section of the guide.
+      Deprecated, not removed: report it as recommended rather than required. When a rewritten
+      line also imports `QuantumProgram`, `QuantumProgramResult`, or `QuantumProgramItemResult`,
+      split it — those stay on `qiskit_ibm_runtime`. The published server-to-client guide still
+      shows `from qiskit_ibm_runtime.visualization import draw_chunk_timings`; that form is the
+      deprecated one.
 
   # ─────────────────── NON-PRIMITIVE DOMAINS (authored) ──────────────────────
   #
@@ -857,12 +946,13 @@ changes:
     applies_from: null
     applies_to: "0.36.0"     # .generators/.rates removed from NoiseLearnerResult/LayerError in 0.36.0
     order: 5.7
-    # DECISIVE signal is the OLD import path (moved to `results` in 0.48.0). The accessor
+    # DECISIVE signal is the OLD import path (moved to `results` in 0.48.0, old path REMOVED in
+    # 0.52.0). The sibling `utils` modules removed at the same time are `utils-modules-removed`. The accessor
     # tells `.generators`/`.rates` are SECONDARY on purpose: they are still valid on a
     # PauliLindbladError (the `.error` object), so they are ambiguous and must be
     # eyeball-confirmed to be on a NoiseLearnerResult/LayerError before rewriting.
     detect_primary:
-      - "noise_learner_result"       # old import path qiskit_ibm_runtime.utils.noise_learner_result -> results (0.48.0)
+      - "noise_learner_result"       # old import path qiskit_ibm_runtime.utils.noise_learner_result -> results (moved 0.48.0, removed 0.52.0)
     detect_secondary:
       - ".generators"                # removed from NoiseLearnerResult/LayerError -> .error.generators (still VALID on a PauliLindbladError)
       - ".rates"                     # same — confirm the object is a NoiseLearner result / LayerError, not an .error
@@ -880,18 +970,18 @@ changes:
       object is a NoiseLearnerResult/LayerError; a `detect_secondary` `.generators`/`.rates`
       hit needs eyeball confirmation and is never assigned on its own. Separately,
       `NoiseLearnerResult`/`LayerError`/`PauliLindbladError` MOVED to the
-      `qiskit_ibm_runtime.results` package in 0.48.0 (old
-      `qiskit_ibm_runtime.utils.noise_learner_result` path still works but is deprecated) — a
-      mechanical import rewrite.
+      `qiskit_ibm_runtime.results` package in 0.48.0, and the old
+      `qiskit_ibm_runtime.utils.noise_learner_result` path was REMOVED in 0.52.0
+      (`ModuleNotFoundError`) — a mechanical import rewrite, required on a >= 0.52.0 target.
 
   - id: noiselearner-post-selection
-    title: "NoiseLearnerV3 post_selection option renamed -> bit_flip_checks.post_circuit"
+    title: "NoiseLearnerV3 post_selection option removed -> bit_flip_checks.post_circuit"
     domain: misc-deprecations
     guide: migrate-non-primitive-apis.md   # section: "Noise learning: `post_selection` -> `bit_flip_checks.post_circuit`"
     status: active
     code_evidence: code
-    applies_from: "0.49.0"   # client-side-only option; deprecated 0.49.0 (guide-grounded — see note)
-    applies_to: null
+    applies_from: "0.46.0"   # NoiseLearnerV3 and its post_selection option first shipped in 0.46.0 (checked against the wheels)
+    applies_to: "0.51.0"     # deprecated 0.49.0, REMOVED 0.51.0
     order: 6.2               # AFTER noiselearner-to-v3 (6.1): a client-side-only NoiseLearnerV3 option
     # `NoiseLearnerV3` is NOT a primitive, so this option rename is a non-primitive change even
     # though it surfaces alongside the client-side (hop-B) primitives migration. `post_selection`
@@ -904,14 +994,14 @@ changes:
       - "NoiseLearnerV3"             # corroborates a noise-learner usage
     note: >
       Apply the "Noise learning: `post_selection` -> `bit_flip_checks.post_circuit`" section of the guide. `NoiseLearnerV3`'s
-      `post_selection` option was deprecated (0.49.0) and RENAMED (not removed) to
-      `bit_flip_checks.post_circuit`; the two subtrees are structurally identical
+      `post_selection` option was deprecated in 0.49.0 in favor of
+      `bit_flip_checks.post_circuit` and REMOVED in 0.51.0: setting it now raises a
+      `ValidationError`. The two subtrees are structurally identical
       (`enable`/`x_pulse_type`/`strategy`), so it is a mechanical, field-for-field path rewrite
       (`options.post_selection.enable` -> `options.bit_flip_checks.post_circuit.enable`). It is a
-      client-side-only option (options_models). The 0.49.0 release note records only the
-      DEPRECATION, not the destination path, so the rename mapping is guide-grounded (no `url`).
-      Setting `post_selection` still works but emits a DeprecationWarning and will be removed no
-      sooner than three months after 0.49.0.
+      client-side-only option (options_models). The 0.49.0 and 0.51.0 release notes record only
+      the deprecation and removal, not the destination path, so the mapping is guide-grounded
+      (no `url`).
 
   - id: pulse-surface-removed
     title: "Pulse surface removed: backend.defaults(), PulseBackendConfiguration/PulseDefaults, channel methods"
@@ -980,3 +1070,33 @@ changes:
       scope. Flag every match for human review and say which bucket you think it falls in. Boundary:
       the removal of the pulse API surface (`backend.defaults()`, `PulseBackendConfiguration`,
       channel accessors) is `pulse-surface-removed`.
+
+  # ─────────── Added for releases 0.50.0 -> 0.52.1 (checked against 0.52.1) ───────────
+
+  - id: scheduling-durations-removed
+    title: "Dynamic-circuit scheduling passes: DynamicCircuitInstructionDurations and durations= removed -> target="
+    domain: misc-deprecations
+    guide: migrate-non-primitive-apis.md   # section: "Scheduling passes: `durations` -> `target`"
+    status: active
+    code_evidence: code
+    applies_from: null
+    applies_to: "0.51.0"     # deprecated 0.43.0, removed 0.51.0
+    order: 3.7               # circuit-preparation surface, with the pulse entries; before the primitives changes
+    # Scope is ONLY the passes in `qiskit_ibm_runtime.transpiler.passes.scheduling`. Qiskit's
+    # same-named passes in `qiskit.transpiler.passes` (PadDynamicalDecoupling, PadDelay,
+    # ALAPScheduleAnalysis, ...) STILL take `durations` (checked on Qiskit 2.6.1), so a
+    # `durations=` hit is only secondary: confirm the pass is imported from qiskit_ibm_runtime.
+    detect_primary:
+      - "DynamicCircuitInstructionDurations"   # removed 0.51.0 — decisive
+    detect_secondary:
+      - "durations="                           # broad — Qiskit's own passes still accept it
+      - "transpiler.passes.scheduling"         # the qiskit_ibm_runtime scheduling module; read the pass calls
+      - "PadDynamicalDecoupling("
+      - "PadDelay("
+      - "ScheduleAnalysis("
+    note: >
+      Apply the "Scheduling passes: `durations` -> `target`" section of the guide. Only edit passes
+      imported from `qiskit_ibm_runtime.transpiler.passes.scheduling`; never touch Qiskit's
+      same-named passes. `durations` was the FIRST positional parameter of these passes, so a
+      positional call must be rewritten with keyword arguments, not just lose its first argument.
+      Custom (non-backend) durations have no replacement and change the schedule: flag them.

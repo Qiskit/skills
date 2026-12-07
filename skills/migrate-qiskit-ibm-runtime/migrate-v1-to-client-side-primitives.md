@@ -182,9 +182,10 @@ circuit plus the data broadcast onto it, and each PUB produces one result.
 - **Estimator PUB:** `(circuit, observables, parameter_values, precision)` —
   `parameter_values` and `precision` are optional.
 
-On the client-side primitives, every PUB in one `run()` call must use the **same** `shots`
-(Sampler) or `precision` (Estimator). If your PUBs need different values, split them into one job
-per value (see [Client-side destination changes](#client-side-destination-changes)).
+Every PUB in one `run()` call must use the **same** `shots` (Sampler) or `precision` (Estimator).
+This holds on the client-side primitives, and on the server-side V2 primitives too from 0.52.0,
+where mixed values raise a `ValueError`. If your PUBs need different values, split them into one
+job per value (see [Client-side destination changes](#client-side-destination-changes)).
 
 If you previously specified multiple copies of the same circuit, or the same `circuit_indices` (in
 the older format), you can now consolidate them into a single PUB.
