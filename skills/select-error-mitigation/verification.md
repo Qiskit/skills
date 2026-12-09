@@ -8,7 +8,7 @@ Run every method as a subagent (Agent tool) or as a background command, not as a
 
 ## Method A — custom emulation on NEAT's Clifford circuit
 
-**Use for:** PEA and PEC on EstimatorV2 workloads in any version, and TREX or gate-folding ZNE when `qiskit-ibm-runtime < 0.50.0` (Method C explains why; SKILL.md Step 4.5b has the routing).
+**Use for:** PEA and PEC on Estimator workloads in any version, and TREX or gate-folding ZNE when `qiskit-ibm-runtime < 0.50.0` (Method C explains why; SKILL.md Step 4.5b has the routing).
 
 NEAT (`qiskit_ibm_runtime.debug_tools.Neat`) applies no mitigation. It supplies three things:
 - a Clifford version of the circuit (`to_clifford`)
@@ -23,7 +23,7 @@ The subagent prompt must contain:
 - The ISA circuit(s) that will actually run, or exact instructions to rebuild them (original circuit, pass manager, backend, layout).
 - The observables as `SparsePauliOp`, mapped to the same layout.
 - The backend. For a real backend, use its fake counterpart (e.g. `FakeTorino` for `ibm_torino`).
-- The [NEAT documentation](https://quantum.cloud.ibm.com/docs/en/guides/debug-qiskit-runtime-jobs.md).
+- The [NEAT documentation](https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/debug-qiskit-runtime-jobs.md).
 - The required caveat: the Clifford circuit is a structural stand-in (same two-qubit gates, depth and observables, but not the original computation). It answers gate- and readout-error questions only, and validates nothing that depends on what the original circuit computes.
 
 **Comparing ZNE amplifiers fairly.**
@@ -59,9 +59,9 @@ The noise model must contain the error DD acts on, or the test shows nothing:
 
 **Requires `qiskit-ibm-runtime >= 0.50.0`.** Check with `importlib.metadata.version("qiskit-ibm-runtime")`. On an older version, use Method A instead and recommend upgrading (SKILL.md Phase 0).
 
-**Use for:** TREX, ZNE with gate folding, twirling, and comparing resilience levels, on **EstimatorV2 or SamplerV2** workloads. Do not use it for PEA or PEC: noise learning is not supported in local mode (`NoiseLearnerV3` raises an error there), so use Method A. Do not use it for DD either; use Method B.
+**Use for:** TREX, ZNE with gate folding, twirling, and comparing resilience levels, on **Estimator or Sampler** workloads. For twirling, it measures the cost and the `strategy` choice only: its noise models have no coherent error, so twirling's benefit against coherent error never shows (SKILL.md Step 4.5d). Send "does twirling help?" to Open questions as a hardware comparison. Do not use it for PEA or PEC: noise learning is not supported in local mode (`NoiseLearnerV3` raises an error there), so use Method A. Do not use it for DD either; use Method B.
 
-From 0.50.0, the client-side primitives (`qiskit_ibm_runtime.executor_estimator.Estimator`, `qiskit_ibm_runtime.executor_sampler.Sampler`) run in [local testing mode](https://quantum.cloud.ibm.com/docs/en/guides/local-testing-mode.md) when `mode` is a fake backend or `AerSimulator`. In that mode they **apply the mitigation and suppression options locally**. For example, `resilience.measure_mitigation = True` really runs TREX. The server-side `qiskit_ibm_runtime.EstimatorV2`/`SamplerV2`, and every version before 0.50.0, ignore every option except shots in local mode, so a with-vs-without comparison through them shows no difference.
+From 0.50.0, the client-side primitives (`qiskit_ibm_runtime.executor_estimator.Estimator`, `qiskit_ibm_runtime.executor_sampler.Sampler`) run in [local testing mode](https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/local-testing-mode.md) when `mode` is a fake backend or `AerSimulator`. In that mode they **apply the mitigation and suppression options locally**. For example, `resilience.measure_mitigation = True` really runs TREX. The server-side `EstimatorV2`/`SamplerV2` (SKILL.md Phase 0 says how to tell them apart), and so every version before 0.50.0, ignore every option except shots in local mode, so a with-vs-without comparison through them shows no difference.
 
 The subagent builds the client-side primitive with one of the `mode` choices below. It runs once per candidate configuration, changing only the technique under test, and scores each run against a noiseless reference: MAE for Estimator, or Hellinger / total-variation distance for Sampler.
 
@@ -81,7 +81,7 @@ Stabilizer simulation scales to full device width, but the circuit must be Cliff
 - **Noiseless:** `mode=AerSimulator(method="stabilizer")`. Transpile against the target fake backend and use this run as the ideal reference, or compute the ideal values exactly from the stabilizer state.
 - **Noisy:** `mode=AerSimulator.from_backend(FakeManilaV2(), method="stabilizer")`. This uses that fake backend's calibration data.
 - **Large backends:** their noise model contains non-Pauli thermal-relaxation (Kraus) channels, which the stabilizer method rejects ("Noise model contains invalid instructions {kraus}"). Drop thermal relaxation: `AerSimulator.from_backend(fb, method="stabilizer", noise_model=NoiseModel.from_backend(fb, thermal_relaxation=False))`. That keeps the gate depolarizing and readout errors.
-- **Runner script (Estimator).** `scripts/verify_c2.py` takes the Clifford PUBs (`RuntimeEncoder` JSON) from SKILL.md Phase 1.5 and a fake backend name. It runs the chosen configurations in parallel processes and prints a table of value, std and MAE against the exact ideal, including per-noise-factor values and linear and exponential fits for ZNE. Its docstring lists the configurations; `--fractional` drops gate twirling; pass it only for fractional RZZ gates, since the client-side Estimator twirls RX-only fractional circuits. Give the subagent the command line rather than asking it to write its own scripts.
+- **Runner script (Estimator).** `scripts/verify_c2.py` takes the Clifford PUBs (`RuntimeEncoder` JSON) from SKILL.md Phase 1.5 and a fake backend name. It runs the chosen configurations in parallel processes and prints a table of value, std and MAE against the exact ideal, including per-noise-factor values and linear and exponential fits for ZNE. Its docstring lists the configurations. `--fractional` makes the gate-twirled configurations (`trex_twirl`, `trex_twirl_active`, `zne`) use `twirling.group="local_pauli"`; pass it only for fractional RZZ gates, since the client-side Estimator twirls RX-only fractional circuits. The untwirled stack is the separate `zne_notwirl` configuration. With any fractional gates, a `zne` or `zne_notwirl` result is a comparison only: IBM lists gate-folding ZNE as incompatible with fractional gates on the client-side Estimator (`zne-gate-folding.md`). Give the subagent the command line rather than asking it to write its own scripts.
 - C2 can use the researcher's *real target* fake backend, or its live calibration (see below), instead of a proxy device. Like Method A, it answers gate- and readout-error questions only, not anything about what the original circuit computes.
 
 ### Cost and repeats
@@ -95,7 +95,7 @@ Local runs with mitigation are slow at utility scale. Measured on 0.50.0 with a 
 | Gate-folding ZNE, factors (1, 3, 5) | over 13 min |
 
 - Estimate the total runtime before launching, and tell the researcher if it exceeds ~15 minutes.
-- Use 1 repeat and precision 0.02 by default; the spread between repeats is small compared with the differences between techniques.
+- Use 1 repeat and precision 0.02 by default (the `verify_c2.py` default; `verify_c1.py` defaults to 0.03, so pass `--precision 0.02` to match). The spread between repeats is small compared with the differences between techniques.
 - When repeats are needed, use well-separated seeds. Consecutive seeds give near-identical noisy stabilizer runs.
 - Get linear and exponential fits from one ZNE run's per-noise-factor values, rather than a separate run per extrapolator.
 - Run configurations in parallel (`verify_c2.py --workers`). Aer already uses several threads per run, so wall time is about that of the slowest configuration, not the sum. Measured with a 20-qubit, 380-CZ circuit on `FakeKingston`: RL0, TREX and gate-folding ZNE together took 2 min 23 s.
@@ -107,13 +107,13 @@ Local runs with mitigation are slow at utility scale. Measured on 0.50.0 with a 
 
 **Use for:** TREX, gate-folding ZNE, PEA and PEC on Executor workloads built with `qiskit-mitigation`. For PEA or PEC on an Estimator workload it is an alternative to Method A: it runs `qiskit-mitigation`'s PEA/PEC implementation (not the Estimator's) instead of a hand-written emulation. Checked with qiskit-ibm-runtime 0.51.0.dev, qiskit-mitigation 0.1.1 and samplomatic 0.21.0.
 
-The `qiskit-mitigation` guides ([gate folding](https://quantum.cloud.ibm.com/docs/en/addons/qiskit-mitigation/guides/gate-folding-with-custom-extrapolation), [PEA](https://quantum.cloud.ibm.com/docs/en/addons/qiskit-mitigation/guides/pea-with-noise-learning), [PEC with TREX](https://quantum.cloud.ibm.com/docs/en/addons/qiskit-mitigation/guides/pec-with-trex)) run their programs this way:
+The `qiskit-mitigation` guides ([gate folding](https://quantum.cloud.ibm.com/docs/en/tools/qiskit-mitigation/guides/gate-folding-with-custom-extrapolation), [PEA](https://quantum.cloud.ibm.com/docs/en/tools/qiskit-mitigation/guides/pea-with-noise-learning), [PEC with TREX](https://quantum.cloud.ibm.com/docs/en/tools/qiskit-mitigation/guides/pec-with-trex)) run their programs this way:
 - **Simulator.** `Executor(AerSimulator(), options={"simulator": {"layer_noise_model": layer_noise_model}})`, where `layer_noise_model` is a list of `(layer, PauliLindbladMap)` pairs for the layers `find_combined_unique_layers([circuit], custom_boxing_options=...)` returns. Use `AerSimulator(method="stabilizer")` for a Clifford circuit at full width; the default method runs the real circuit at small width.
 - **Boxing.** Pass `custom_boxing_options` with `"add_tags": "unique_box"` to `prepare`, so the simulator can map the noise model onto the boxes.
 - **Simulation flag.** Set `program._semantic_role = "simulation"` before `executor.run(program)`, as the guides do (a private attribute).
 - **Measurement boxes.** Leave them out of `layer_noise_model`. A noise entry on a box that mixes gates and measurements raises `TypeError: Unsupported box type`.
 - **Readout noise.** `layer_noise_model` adds gate-layer noise only. Without injected readout noise TREX has nothing to correct; the PEC guide injects it with `qiskit-noise-learning`'s `InsertNoisePass`.
-- **Noise learning for PEA/PEC.** The guides learn the noise with `qiskit-noise-learning`, whose `NoiseLearner` runs on its own `AerExecutor`, since it is not compatible with the Executor in local mode. Passing the injected noise model in as the "learned" one skips learning error, so PEA and PEC look better than they would after real learning (see Method A, "Noise learning").
+- **Noise learning for PEA/PEC.** The guides learn the noise with the `qiskit-noise-learning` package, whose `NoiseLearner` (not `qiskit_ibm_runtime.NoiseLearner`) runs on its own `AerExecutor`, since it is not compatible with the Executor in local mode. Passing the injected noise model in as the "learned" one skips learning error, so PEA and PEC look better than they would after real learning (see Method A, "Noise learning").
 
 On a 4-qubit mirrored Ising circuit (12 CZ layers) with a random Pauli-Lindblad model, all four techniques ran in about 3 s together. Gate folding cut the MAE from 0.15 to under 0.01, and PEA and PEC (with the true noise passed as learned) to 0.02–0.05.
 
@@ -155,7 +155,7 @@ For an Executor workload, pass the same maps as `noise_maps` to the `qiskit-miti
 
 ## Checking a Clifford stand-in (Methods A and C2)
 
-Before trusting a Clifford stand-in, check that its ideal values are not all zero. A stand-in whose observables are all ideally 0 measures only shot noise, and every technique looks harmful on it.
+Before trusting a Clifford stand-in, check that its ideal values are not all near zero. A stand-in whose observables are all ideally 0 measures only shot noise, and every technique looks harmful on it. Both scripts use the same test (`no_signal` in `verify_c2.py`): every ideal value is below 0.1 × the sum of its observable's absolute coefficients.
 - Depth-1 QAOA on a triangle-free graph (including heavy-hex) gives ⟨ZZ⟩ = 0 at every Clifford angle.
 - Rounding near-zero starting parameters gives the all-zero circuit, which is nontrivial only for Z-type observables.
 

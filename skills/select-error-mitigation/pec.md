@@ -19,7 +19,7 @@ requires_noise_learning: true
 requires_hardware: true
 
 resilience_level_activation: null
-api_class: "qiskit_ibm_runtime.options.PecOptions"
+api_class: "qiskit_ibm_runtime.options_models.PecOptions"
 api_guide: "https://quantum.cloud.ibm.com/docs/en/guides/error-mitigation-and-suppression-techniques.md#pec"
 
 use_when:
@@ -34,15 +34,16 @@ avoid_when:
   - "Circuit depth is large; γ² grows exponentially with depth and can exceed practical shot budgets"
   - "Shot budget is limited; PEC requires significantly more shots than ZNE for the same circuit"
   - "Gate-folding ZNE or PEA is already enabled in the same job (incompatible)"
-  - "Circuit uses fractional RZZ gates on the Estimator (server-side or client-side): noise injection fails on RZZ there. The Executor with qiskit-mitigation works with twirling_group=\"local_pauli\" and inject_noise_site=\"before\" (relatively untested; see \"Fractional gates\"). Fractional RX gates are fine on the client-side Estimator and the Executor"
-  - "SamplerV2 primitive"
+  - "Circuit uses fractional RZZ gates on the Estimator (server-side or client-side): noise injection fails on RZZ there. The Executor with qiskit-mitigation works with twirling_group=\"local_pauli\" and inject_noise_site=\"before\" (relatively untested; see \"Fractional gates\"). Fractional RX gates are fine on the client-side Estimator and the Executor. IBM's feature-compatibility table lists PEC with RZZ as supported on the client-side Estimator with twirling.group=\"local_pauli\", but it still failed there on 0.52.1"
+  - "Circuit uses any fractional gate (RX or RZZ) on the server-side EstimatorV2 (the only Estimator below qiskit-ibm-runtime 0.50.0): PEC needs gate twirling, which rejects fractional gates there"
+  - "Sampler primitive"
   - "max_overhead cap will be hit; exceeding the cap silently reduces precision rather than increasing job cost"
   - "Device noise is not well described by a sparse, geometrically-local Pauli-Lindblad model (significant long-range or weight-≥3 correlated noise), which biases the learned inversion"
 
 prerequisites:
-  - "EstimatorV2 primitive, or the Executor primitive with qiskit-mitigation (pip install qiskit-mitigation)"
+  - "Estimator primitive (server- or client-side), or the Executor primitive with qiskit-mitigation (pip install qiskit-mitigation)"
   - "Hardware backend"
-  - "ISA circuit whose two-qubit gates are Clifford, or fractional RZZ on the Executor with twirling_group=\"local_pauli\" and inject_noise_site=\"before\"; fractional RX gates are allowed"
+  - "ISA circuit whose two-qubit gates are Clifford, or fractional RZZ on the Executor with twirling_group=\"local_pauli\" and inject_noise_site=\"before\"; fractional RX gates are allowed on the client-side Estimator and the Executor, not on the server-side EstimatorV2"
   - "Shot budget large enough to achieve target precision given expected γ²"
 
 compatible_with:
@@ -71,16 +72,13 @@ related_docs:
     url: "https://quantum.cloud.ibm.com/docs/en/guides/error-mitigation-and-suppression-techniques.md#pec"
     type: guide
   - title: "Noise learning"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/noise-learning.md"
-    type: guide
-  - title: "Overview of noise management techniques"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/error-mitigation-overview.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/noise-learning.md"
     type: guide
   - title: "Configure noise management with Estimator"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/estimator-noise-management.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/estimator-noise-management.md"
     type: guide
   - title: "Specify Estimator options"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/estimator-options.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/estimator-options.md"
     type: guide
   - title: "PecOptions API reference"
     url: "https://quantum.cloud.ibm.com/docs/en/api/qiskit-ibm-runtime/options-pec-options.md"
@@ -98,7 +96,7 @@ Probabilistic Error Cancellation expresses the output of the ideal target circui
 O_ideal = Σᵢ ηᵢ · O_noisy,i
 ```
 
-The ideal expectation value is recovered by executing randomly sampled noisy circuit instances according to the quasi-probability distribution defined by the coefficients ηᵢ. Because some coefficients are negative, the distribution is quasi-probabilistic; the result is still unbiased, but the sampling overhead scales with γ = Σᵢ |ηᵢ|, which grows exponentially with circuit depth. The overhead on the number of shots required is proportional to γ². PEC requires a noise model. The legacy server-side Estimator learned it automatically; the client-side Estimator (qiskit-ibm-runtime >= 0.50.0) needs it learned in a separate `NoiseLearnerV3` job (see Configuration). Unlike ZNE, PEC returns an unbiased estimate — but this guarantee comes at a significantly higher cost.
+The ideal expectation value is recovered by executing randomly sampled noisy circuit instances according to the quasi-probability distribution defined by the coefficients ηᵢ. Because some coefficients are negative, the distribution is quasi-probabilistic; the result is still unbiased, but the sampling overhead scales with γ = Σᵢ |ηᵢ|, which grows exponentially with circuit depth. The overhead on the number of shots required is proportional to γ². PEC requires a noise model. The server-side `EstimatorV2` learns it automatically, or takes a model learned by a separate `NoiseLearner` job; the client-side Estimator (qiskit-ibm-runtime >= 0.50.0) needs it learned in a separate `NoiseLearnerV3` job (see Configuration). Each accepts only its own learner's results. Unlike ZNE, PEC returns an unbiased estimate — but this guarantee comes at a significantly higher cost.
 
 The unbiasedness guarantee is conditional on the learned noise model being faithful. Runtime PEC learns the same **sparse Pauli-Lindblad model** as PEA (van den Berg et al., Nat. Phys. 19, 2023): a Pauli channel whose generators are the weight-1 Paulis and the weight-2 Paulis on **coupling-map-adjacent** qubit pairs, assuming gate noise "can be expected to have limited range and therefore be negligible beyond some local neighborhood." Twirling is what makes this hold — it converts each layer's physical channel into the Pauli channel the model represents and inverts. Where the real device carries significant **long-range or weight-≥3 correlated noise** outside that generator set, the model cannot represent it and the "unbiased" inversion picks up a model-mismatch bias; the technique's own error bound assumes the channel is representable by the model's Pauli set. This is why PEC is paired with Pauli twirling and applied to layers of self-inverse two-qubit Clifford gates, where the assumption is most defensible.
 
@@ -130,16 +128,18 @@ The unbiasedness guarantee is conditional on the learned noise model being faith
 
 ### Fractional gates
 
-PEC works with fractional `rx` gates with any twirling group, because `rx` is a single-qubit gate and leaves the twirled entanglers unchanged. With fractional `rzz`, a non-Clifford entangler, the default group fails at build time with `BuildError: Non-Clifford and unbound fractional entanglers are only supported for Twirl with 'GroupMode LOCAL_PAULI'`. `local_pauli` twirling fixes the build, but PEC also injects noise after each layer by default. A sampled noise Pauli that doesn't commute with `rzz` can't be propagated through it, and sampling fails with `SamplexRuntimeError: Pauli values not in the commutant of 'rzz' cannot be propagated`. Whether a run hits this is random: it passed with small rates and few randomizations, and failed with realistic ones. So:
+On the client-side Estimator and the Executor, PEC works with fractional `rx` gates with any twirling group, because `rx` is a single-qubit gate and leaves the twirled entanglers unchanged. With fractional `rzz`, a non-Clifford entangler, the default group fails at build time with `BuildError: Non-Clifford and unbound fractional entanglers are only supported for Twirl with 'GroupMode LOCAL_PAULI'`. `local_pauli` twirling fixes the build, but PEC also injects noise after each layer by default. A sampled noise Pauli that doesn't commute with `rzz` can't be propagated through it, and sampling fails with `SamplexRuntimeError: Pauli values not in the commutant of 'rzz' cannot be propagated`. Whether a run hits this is random: it passed with small rates and few randomizations, and failed with realistic ones. So:
 - **Executor (`qiskit-mitigation`):** pass `twirling_group="local_pauli"` and `inject_noise_site="before"` in the task's `custom_boxing_options`. This ran reliably.
 - **Client-side Estimator:** `twirling.group = "local_pauli"` is not enough, and the Estimator options have no setting for the injection site. Treat PEC with `rzz` as unsupported there; move the workload to the Executor.
-- **Server-side `EstimatorV2`:** no `group` option; unsupported.
+- **Server-side `EstimatorV2`:** no `group` option, and gate twirling rejects any fractional gate; unsupported for both `rx` and `rzz`.
 
 Whether `NoiseLearnerV3` learns a model that matches `inject_noise_site="before"` is untested.
 
+IBM's client-side feature-compatibility table lists PEC with fractional RZZ as supported with `twirling.group="local_pauli"`, but rechecked on qiskit-ibm-runtime 0.52.1 PEC ran only at a rate of 3e-3 with 32 randomizations and failed with the `SamplexRuntimeError` at higher rates or 1024 randomizations. Until a release fixes this, follow the checks here and mention the discrepancy in the output.
+
 **Twirling with `rzz` is relatively untested.** The checks below confirm that the jobs build and run, not that the mitigation works: `local_pauli` twirls each `rzz` only with the Paulis that commute with it, so less of the noise is tailored into the Pauli channel that PEA and PEC assume. When recommending any technique that twirls `rzz`, warn the researcher in the output and suggest comparing against an unmitigated run before trusting the result.
 
-Checked against qiskit-ibm-runtime 0.52.0, qiskit-mitigation 0.1.1 and samplomatic 0.21.0, on a 5-qubit `rx` + `cx` circuit on FakeManilaV2 with `rx` added to its target, and on a 4-qubit circuit with 4 `rzz` and 4 `cx` gates. PEC ran end to end with a hand-built `PauliLindbladMap` per unique layer (the `generate_random_pauli_lindblad_noise` pattern in the [PEC with TREX guide](https://quantum.cloud.ibm.com/docs/en/addons/qiskit-mitigation/guides/pec-with-trex)), passed as `resilience.layer_noise_model` on the Estimator and as `noise_maps` to the `qiskit-mitigation` task on an `AerSimulator` Executor. Replacing two `cx` with `rzz` failed on both with the default group. With `local_pauli`, the Estimator ran only when the noise model's rates were small (3e-3, 32 randomizations) and failed with the `SamplexRuntimeError` at higher rates (0.3) or 1024 randomizations; the Executor with `inject_noise_site="before"` ran at rate 0.3 and 1024 randomizations. A hand-built map checks only that the job builds and runs; it says nothing about how well the technique works, which needs a model learned on hardware.
+Checked against qiskit-ibm-runtime 0.52.0, qiskit-mitigation 0.1.1 and samplomatic 0.21.0, on a 5-qubit `rx` + `cx` circuit on FakeManilaV2 with `rx` added to its target, and on a 4-qubit circuit with 4 `rzz` and 4 `cx` gates. PEC ran end to end with a hand-built `PauliLindbladMap` per unique layer (the `generate_random_pauli_lindblad_noise` pattern in the [PEC with TREX guide](https://quantum.cloud.ibm.com/docs/en/tools/qiskit-mitigation/guides/pec-with-trex)), passed as `resilience.layer_noise_model` on the Estimator and as `noise_maps` to the `qiskit-mitigation` task on an `AerSimulator` Executor. Replacing two `cx` with `rzz` failed on both with the default group. With `local_pauli`, the Estimator ran only when the noise model's rates were small (3e-3, 32 randomizations) and failed with the `SamplexRuntimeError` at higher rates (0.3) or 1024 randomizations; the Executor with `inject_noise_site="before"` ran at rate 0.3 and 1024 randomizations. A hand-built map checks only that the job builds and runs; it says nothing about how well the technique works, which needs a model learned on hardware.
 
 ## Configuration
 
@@ -170,7 +170,7 @@ estimator.options.twirling.enable_gates = True
 
 ### With the Executor (qiskit-mitigation)
 
-Checked against qiskit-mitigation 0.1.1. `learned_noise` maps each `InjectNoise` reference to its learned `PauliLindbladMap`, for the layers `task.find_unique_layers(circuit, boxing_options)` returns with an `InjectNoise` annotation (not the measurement layer). The guide learns it with `qiskit-noise-learning`. By default the number of randomizations is scaled by about γ² (`scale_randomizations_by_gamma=True`), capped by `max_sampling_overhead`; read `task.gamma` after `prepare` to check the overhead before running. Pass `trex=TREX()` to stack TREX, as in the [PEC with TREX guide](https://quantum.cloud.ibm.com/docs/en/addons/qiskit-mitigation/guides/pec-with-trex).
+Checked against qiskit-mitigation 0.1.1. `learned_noise` maps each `InjectNoise` reference to its learned `PauliLindbladMap`, for the layers `task.find_unique_layers(circuit, boxing_options)` returns with an `InjectNoise` annotation (not the measurement layer). The guide learns it with `qiskit-noise-learning`. By default the number of randomizations is scaled by about γ² (`scale_randomizations_by_gamma=True`), capped by `max_sampling_overhead`; read `task.gamma` after `prepare` to check the overhead before running. Pass `trex=TREX()` to stack TREX, as in the [PEC with TREX guide](https://quantum.cloud.ibm.com/docs/en/tools/qiskit-mitigation/guides/pec-with-trex).
 
 ```python
 from qiskit_ibm_runtime import Executor

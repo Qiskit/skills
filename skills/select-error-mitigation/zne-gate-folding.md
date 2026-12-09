@@ -19,30 +19,31 @@ requires_noise_learning: false
 requires_hardware: true
 
 resilience_level_activation: 2
-api_class: "qiskit_ibm_runtime.options.ZneOptions"
+api_class: "qiskit_ibm_runtime.options_models.ZneOptions"
 api_guide: "https://quantum.cloud.ibm.com/docs/en/guides/error-mitigation-and-suppression-techniques.md#zne"
 
 use_when:
-  - "Estimating Pauli observable expectation values on hardware, with EstimatorV2 or the Executor"
+  - "Estimating Pauli observable expectation values on hardware, with the Estimator or the Executor"
   - "Noise scales predictably with circuit depth (gate folding assumption holds)"
-  - "Circuit's two-qubit gates are Clifford gates that folding amplifies (CZ, ECR, CX, CY, SWAP); fractional RX gates elsewhere in the circuit are fine"
+  - "Circuit's two-qubit gates are Clifford gates that folding amplifies (CZ, ECR, CX, CY, SWAP)"
   - "Shot budget allows approximately 3× overhead at default settings"
   - "A biased but improved estimate is acceptable (ZNE is not guaranteed zero-bias)"
   - "Circuit scale is moderate; gate folding is appropriate up to utility-scale when PEA overhead is not justified"
 
 avoid_when:
-  - "Most of the two-qubit error comes from fractional RZZ gates: folding only folds CZ, ECR, CX, CY and SWAP, so RZZ noise is not amplified and the extrapolation under-corrects"
+  - "Circuit uses any fractional gate (RX or RZZ) with the client-side Estimator: IBM's feature-compatibility table lists fractional gates as incompatible with gate-folding ZNE there. This also rules out resilience_level 2"
   - "Utility-scale circuits with complex noise structure where gate folding amplification is inaccurate (use ZNE+PEA instead)"
   - "An unbiased estimate is required (use PEC instead)"
   - "PEC is also enabled in the same job (incompatible)"
   - "PEA is also enabled as the ZNE amplifier (pick one amplifier; incompatible)"
   - "Little of the observable's signal survives the unmitigated circuit (high-weight observables on a deep circuit): the folded circuits at noise factors 3 and 5 retain almost none, and the extrapolation is unstable and can be worse than TREX alone"
-  - "SamplerV2 primitive"
+  - "Sampler primitive"
 
 prerequisites:
-  - "EstimatorV2 primitive, or the Executor primitive with qiskit-mitigation (pip install qiskit-mitigation)"
+  - "Estimator primitive (server- or client-side), or the Executor primitive with qiskit-mitigation (pip install qiskit-mitigation)"
   - "Hardware backend"
-  - "With any fractional gates on the server-side EstimatorV2 (< 0.50.0): gate twirling disabled (`twirling.enable_gates = False`), because it doesn't support them and resilience_level 2 turns it on. On the client-side Estimator or the Executor, fractional RX gates twirl with any group, and fractional RZZ gates need `twirling.group = \"local_pauli\"` (relatively untested; see pauli-twirling.md, \"Fractional gates\")"
+  - "With fractional gates: not on the client-side Estimator (see avoid_when). On the server-side EstimatorV2, gate twirling disabled (`twirling.enable_gates = False`), because it doesn't support fractional gates and resilience_level 2 turns it on. On the Executor, fractional RX gates twirl with any group, and fractional RZZ gates need `twirling_group=\"local_pauli\"` in `custom_boxing_options` (relatively untested; see pauli-twirling.md, \"Fractional gates\")"
+  - "With fractional RZZ gates (server-side EstimatorV2 or the Executor): the researcher has been told that RZZ gates are not folded, so their noise may not be amplified correctly and the extrapolation can under-correct, and has chosen to proceed"
 
 compatible_with:
   - dynamical-decoupling
@@ -58,11 +59,15 @@ notes_composability: >
   ZNE with gate folding is included at resilience_level 2 alongside TREX and gate
   twirling. Gate twirling is recommended as a companion because ZNE performs better
   with Pauli-channel noise. Cannot be used in the same job as PEC or PEA.
-  Gate folding works with fractional gates. On the client-side Estimator and the
-  Executor, gate twirling works with fractional RX gates, and with RZZ when
-  twirling.group is "local_pauli" (relatively untested). On the server-side
-  EstimatorV2 it works with neither; set the options explicitly and leave gate
-  twirling off (see pauli-twirling.md, "Fractional gates").
+  With fractional gates, it depends on the primitive. The client-side Estimator:
+  incompatible, per IBM's feature-compatibility table. The server-side EstimatorV2:
+  folding works, but gate twirling doesn't, so set the options explicitly and leave
+  gate twirling off. The Executor (qiskit-mitigation): folding works, gate twirling
+  works with RX, and with RZZ when twirling_group is "local_pauli" (relatively
+  untested). Fractional RZZ gates are never folded, so with RZZ the researcher
+  decides whether to proceed (see prerequisites). The client-side Estimator runs on
+  the Executor, but its gate folding is the runtime's own implementation, which
+  IBM's table covers; qiskit-mitigation's GateFolding is a separate one.
 
 references:
   - "Z. Cai, npj Quantum Inf 7, 80 (2021)"
@@ -71,14 +76,11 @@ related_docs:
   - title: "Error mitigation and suppression techniques: ZNE"
     url: "https://quantum.cloud.ibm.com/docs/en/guides/error-mitigation-and-suppression-techniques.md#zne"
     type: guide
-  - title: "Overview of noise management techniques"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/error-mitigation-overview.md"
-    type: guide
   - title: "Configure noise management with Estimator"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/estimator-noise-management.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/estimator-noise-management.md"
     type: guide
   - title: "Specify Estimator options"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/estimator-options.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/estimator-options.md"
     type: guide
   - title: "Combine error mitigation options with the Estimator primitive"
     url: "https://quantum.cloud.ibm.com/docs/en/tutorials/combine-error-mitigation-techniques.md"
@@ -99,18 +101,19 @@ related_docs:
 
 ## Summary
 
-Zero-noise extrapolation (ZNE) estimates the ideal expectation value of an observable by running the circuit at multiple amplified noise levels and extrapolating to the zero-noise limit. With gate folding, noise is amplified by replacing two-qubit gates with equivalent longer sequences: for example, a unitary U is replaced by U·U†·U, which tripling the noise at that gate. The circuit is executed at each specified noise factor (by default 1, 3, and 5), and the expectation values are fit to a functional form (exponential by default) and extrapolated to noise factor 0. ZNE reduces bias from gate errors but does not produce an unbiased estimate; it is not guaranteed to reach zero-bias. Only CZ, ECR, CX, CY and SWAP gates are folded, so circuits with fractional gates can still use it: fractional RX and RZZ gates are left as they are.
+Zero-noise extrapolation (ZNE) estimates the ideal expectation value of an observable by running the circuit at multiple amplified noise levels and extrapolating to the zero-noise limit. With gate folding, noise is amplified by replacing two-qubit gates with equivalent longer sequences: for example, a unitary U is replaced by U·U†·U, which approximately triples the noise at that gate. The tripling is exact only for depolarizing noise; for realistic Pauli noise, folding amplifies unfaithfully (see `references/pea-background.md`). The circuit is executed at each specified noise factor (by default 1, 3, and 5), and the expectation values are fit to a functional form (exponential by default) and extrapolated to noise factor 0. ZNE reduces bias from gate errors but does not produce an unbiased estimate; it is not guaranteed to reach zero-bias. Only CZ, ECR, CX, CY and SWAP gates are folded; fractional RZZ gates are left as they are, on the Estimator and in `qiskit-mitigation`'s `GateFolding`. On the client-side Estimator, IBM lists fractional gates as incompatible with gate folding (see When not to use).
 
 ## When to use
 
-- Noise on the target backend scales predictably with circuit depth, which is generally true for IBM Quantum hardware when gate folding is used.
-- The circuit's two-qubit gates are Clifford gates that folding amplifies (CZ, ECR, CX, CY, SWAP). Fractional RX gates elsewhere in the circuit don't prevent folding.
+- Noise on the target backend scales predictably with circuit depth. Folding assumes each fold adds the same noise again, which holds only approximately on IBM Quantum hardware; when the noise structure is complex (utility scale), PEA amplifies more faithfully.
+- The circuit's two-qubit gates are Clifford gates that folding amplifies (CZ, ECR, CX, CY, SWAP).
 - A moderately improved, biased estimate is sufficient. ZNE typically reduces bias significantly and is cost-effective at ~3× overhead with default settings.
 - Gate twirling is also enabled (recommended): ZNE is more accurate when gate noise is Pauli-channel structured.
 
 ## When not to use
 
-- Most of the two-qubit error comes from fractional RZZ gates. They are not folded, so their noise is not amplified and the extrapolation under-corrects.
+- The circuit has any fractional gate and runs on the client-side Estimator. IBM's feature-compatibility table lists fractional gates as incompatible with gate-folding ZNE there, so resilience level 2 is out too.
+- The circuit has fractional RZZ gates (server-side EstimatorV2 or the Executor) and the researcher, told that RZZ gates are not folded, decides not to proceed. Their noise is not amplified, so the extrapolation can under-correct, most of all when RZZ gates carry most of the two-qubit error.
 - Utility-scale circuits (large qubit count, deep layers) where gate folding amplification may be inaccurate due to complex noise structure. In this case, PEA provides more accurate amplification via noise learning.
 - An unbiased estimate is required for the application (use PEC instead).
 - PEC or PEA is already enabled in the same job.
@@ -139,18 +142,11 @@ estimator = Estimator(mode=backend)
 estimator.options.resilience.zne_mitigation = True
 estimator.options.resilience.zne.noise_factors = [1, 3, 5]
 estimator.options.resilience.zne.extrapolator = "exponential"
-
-# Option 3: circuit with fractional RZZ gates (backend loaded with use_fractional_gates=True).
-# resilience_level 2 turns on gate twirling, which fails on RZZ with the default group;
-# "local_pauli" twirls RZZ (relatively untested). With only fractional RX gates, the
-# default group twirls them, so resilience_level 2 works unchanged.
-estimator = Estimator(mode=backend, options={"resilience_level": 2})
-estimator.options.twirling.group = "local_pauli"
-# On the server-side EstimatorV2, which has no group option, turn twirling off instead:
-# estimator.options.twirling.enable_gates = False
 ```
 
-Only CZ, ECR, CX, CY and SWAP gates are folded. Fractional RX and RZZ gates pass through unchanged, so their noise stays at noise factor 1 in every folded circuit.
+**Fractional gates.** Don't use gate folding with fractional gates on the client-side Estimator (backend loaded with `use_fractional_gates=True`): IBM's feature-compatibility table lists the pair as incompatible. A local run on 0.52.1 still builds and runs, but that doesn't make it supported. On the server-side `EstimatorV2`, set the options explicitly and leave gate twirling off (`estimator.options.twirling.enable_gates = False`), since resilience level 2 turns it on and it rejects fractional gates there. On the Executor, see below.
+
+Only CZ, ECR, CX, CY and SWAP gates are folded. Fractional RZZ gates pass through unchanged, so their noise stays at noise factor 1 in every folded circuit.
 
 IBM's feature-compatibility table says gate folding might not work when the circuit uses custom gates. For such a circuit, run the folded job in local mode on a fake backend first (`scripts/verify_c1.py` or `verify_c2.py` with the `zne` configuration) to confirm it builds and returns sensible per-noise-factor values.
 
@@ -164,7 +160,7 @@ IBM's feature-compatibility table says gate folding might not work when the circ
 
 ### With the Executor (qiskit-mitigation)
 
-Checked against qiskit-mitigation 0.1.1. `GateFolding` folds whole layers (the layer, its inverse, the layer again) and twirls by default. `postprocess` tries the extrapolators in order and returns the first physically valid one; `"fallback"` returns the lowest-noise-factor value, and `"custom"` with `custom_fit` takes a user fitting function. Post-processing can be repeated with other extrapolators without re-running. See the [gate folding guide](https://quantum.cloud.ibm.com/docs/en/addons/qiskit-mitigation/guides/gate-folding-with-custom-extrapolation).
+Checked against qiskit-mitigation 0.1.1. `GateFolding` folds two-qubit layers (the layer, its inverse, the layer again) and twirls by default. Layers of fractional RZZ gates are not folded: on a circuit with 2 `rzz` and 1 `cx`, noise factors 3 and 5 gave 3 and 5 `cx` but still 2 `rzz`. A circuit with `rzz` also needs `custom_boxing_options={"twirling_group": "local_pauli"}`, or `prepare` fails with the `BuildError` in `pauli-twirling.md`. Because RZZ is not folded, tell the researcher that its noise may not be amplified correctly and let them decide whether to proceed. IBM's feature-compatibility table covers the Estimator's own gate folding, not `GateFolding`. `postprocess` tries the extrapolators in order and returns the first physically valid one; `"fallback"` returns the lowest-noise-factor value, and `"custom"` with `custom_fit` takes a user fitting function. Post-processing can be repeated with other extrapolators without re-running. See the [gate folding guide](https://quantum.cloud.ibm.com/docs/en/tools/qiskit-mitigation/guides/gate-folding-with-custom-extrapolation).
 
 ```python
 from qiskit_ibm_runtime import Executor
@@ -181,4 +177,4 @@ Gate folding vs. PEA is the classic grey area for a utility-scale Estimator stac
 
 ## Composability
 
-ZNE with gate folding is compatible with TREX (recommended: TREX handles readout errors, ZNE handles gate errors) and with dynamical decoupling. Gate twirling is recommended alongside ZNE to ensure Pauli-channel noise structure. Cannot be used with PEC or PEA in the same job. Stacking with PNA or PEC+SLC is undocumented: they correct the same learned gate noise, so the combination would likely over-correct and is untested. Gate folding works with fractional gates, but gate twirling does not, so with fractional gates turn gate twirling off (Configuration, Option 3). For utility-scale workloads where gate folding amplification is inaccurate, switch the amplifier to `"pea"` (see the `zne-pea` capability page).
+ZNE with gate folding is compatible with TREX (recommended: TREX handles readout errors, ZNE handles gate errors) and with dynamical decoupling. Gate twirling is recommended alongside ZNE to ensure Pauli-channel noise structure. Cannot be used with PEC or PEA in the same job. Stacking with PNA or PEC+SLC is undocumented: they correct the same learned gate noise, so the combination would likely over-correct and is untested. With fractional gates, don't use it on the client-side Estimator (IBM lists the pair as incompatible). On the server-side `EstimatorV2`, turn gate twirling off. On the Executor, twirl RX with any group and RZZ with `twirling_group="local_pauli"` (relatively untested; see `pauli-twirling.md`, "Fractional gates"). Fractional RZZ gates are never folded, so with RZZ, tell the researcher their noise may not be amplified correctly and let them decide whether to proceed. For utility-scale workloads where gate folding amplification is inaccurate, switch the amplifier to `"pea"` (see the `zne-pea` capability page).

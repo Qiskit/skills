@@ -20,11 +20,11 @@ requires_hardware: true
 
 resilience_level_activation: null
 api_class: "qiskit_mitigation.postselection.PostSelector"
-api_guide: "https://quantum.cloud.ibm.com/docs/en/addons/qiskit-mitigation/guides/postselection-with-non-markovian-error-checks"
+api_guide: "https://quantum.cloud.ibm.com/docs/en/tools/qiskit-mitigation/guides/postselection-with-non-markovian-error-checks"
 
 use_when:
   - "Non-Markovian error sources (for example two-level-system defects) intermittently corrupt shots on the target backend"
-  - "Output comes from per-shot bitstrings: Executor, or the client-side Sampler"
+  - "Output comes from per-shot bitstrings: Executor, or the Sampler (server- or client-side)"
   - "The shot budget can absorb discarding most shots (edge strategy: roughly 4–25× more shots; node strategy: 40× or more)"
   - "Results show shot-to-shot outliers or drift that Markovian mitigation (TREX, ZNE, PEC) does not remove"
   - "Stacking on an Executor workflow (PEC+SLC, PNA) that already post-processes per-shot data and accepts a post-selection mask"
@@ -73,16 +73,16 @@ references:
 
 related_docs:
   - title: "Postselection with non-Markovian error checks"
-    url: "https://quantum.cloud.ibm.com/docs/en/addons/qiskit-mitigation/guides/postselection-with-non-markovian-error-checks"
+    url: "https://quantum.cloud.ibm.com/docs/en/tools/qiskit-mitigation/guides/postselection-with-non-markovian-error-checks"
     type: guide
   - title: "Tutorial: Probabilistic error cancellation with shaded lightcones (stacks post-selection on PEC+SLC)"
     url: "https://quantum.cloud.ibm.com/docs/en/tutorials/pec-with-shaded-lightcones"
     type: tutorial
   - title: "Fractional gates"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/fractional-gates"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/fractional-gates"
     type: guide
   - title: "Directed execution model"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/directed-execution-model.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/directed-execution-model.md"
     type: guide
 ---
 
@@ -226,4 +226,4 @@ evs = executor_expectation_values(
 
   `qiskit-mitigation` measures into its own `_meas` register, so the checks add `_meas_pre` and `_meas_ps`. Checked with a plain `MitigationTask` on a noiseless 5-qubit fake backend: every shot passed, and the masked value matched `task.postprocess`. The ZNE, PEA and PEC variants were not run.
 
-On the client-side Sampler, a noiseless local run with `enable_gates` and `enable_measure` also kept every shot. `rx` checks need a fractional-gate backend. The client-side Sampler and samplomatic twirl RX-only fractional circuits (`pauli-twirling.md`, "Fractional gates"), but the `rx` check pairing with twirling was not run, so check it on hardware. With Sampler gate twirling, use `xslow` checks, which need no fractional gates. On the Executor, the checks are added after samplomatic's twirling, so they are not twirled. Combinations with M3 or dynamical decoupling are untested and undocumented.
+On the client-side Sampler, a noiseless local run with `enable_gates` and `enable_measure` also kept every shot. `rx` checks need a fractional-gate backend. The client-side Sampler and samplomatic twirl RX-only fractional circuits (`pauli-twirling.md`, "Fractional gates"), and noiseless local runs of `rx` checks with twirling (above) kept every shot. Neither pairing has been run on hardware, and `xslow` checks were not run at all, since no fake backend has `xslow`. On the server-side Sampler, which can't twirl fractional gates, use `xslow` checks with gate twirling. On the Executor, the checks are added after samplomatic's twirling, so they are not twirled. The client-side Sampler builds its template from the circuit it is given, so checks added to that circuit go through its twirling; the noiseless run above still kept every shot. Combinations with M3 or dynamical decoupling are untested and undocumented.

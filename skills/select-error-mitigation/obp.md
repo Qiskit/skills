@@ -20,7 +20,7 @@ requires_hardware: false
 
 resilience_level_activation: null
 api_class: "qiskit_addon_obp.backpropagate"
-api_guide: "https://qiskit.github.io/qiskit-addon-obp/"
+api_guide: "https://quantum.cloud.ibm.com/docs/en/tools/qiskit-addon-obp"
 
 use_when:
   - "Circuit depth is the limiting factor and reducing QPU gate count is worth an increase in observable complexity (more measurement bases)"
@@ -66,22 +66,22 @@ references:
 
 related_docs:
   - title: "OBP quickstart guide"
-    url: "https://qiskit.github.io/qiskit-addon-obp/guides/quickstart.html"
+    url: "https://quantum.cloud.ibm.com/docs/en/tools/qiskit-addon-obp/guides/quickstart"
     type: guide
   - title: "Truncate Pauli terms during backpropagation"
-    url: "https://qiskit.github.io/qiskit-addon-obp/guides/truncate-operator-terms.html"
+    url: "https://quantum.cloud.ibm.com/docs/en/tools/qiskit-addon-obp/guides/truncate-operator-terms"
     type: guide
   - title: "Bound error using Lp-norms"
-    url: "https://qiskit.github.io/qiskit-addon-obp/guides/bound-error-using-p-norm.html"
+    url: "https://quantum.cloud.ibm.com/docs/en/tools/qiskit-addon-obp/guides/bound-error-using-p-norm"
     type: guide
   - title: "Simulate circuits with OBP"
-    url: "https://qiskit.github.io/qiskit-addon-obp/guides/simulating-circuits-with-obp.html"
+    url: "https://quantum.cloud.ibm.com/docs/en/tools/qiskit-addon-obp/guides/simulating-circuits-with-obp"
     type: guide
   - title: "OBP tutorial: operator backpropagation"
-    url: "https://quantum.cloud.ibm.com/docs/tutorials/operator-back-propagation.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/tutorials/operator-back-propagation.md"
     type: tutorial
   - title: "qiskit-addon-obp documentation"
-    url: "https://qiskit.github.io/qiskit-addon-obp/"
+    url: "https://quantum.cloud.ibm.com/docs/en/tools/qiskit-addon-obp"
     type: external
 ---
 

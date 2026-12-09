@@ -14,13 +14,13 @@ output_type: expectation-value
 estimate_bias: reduced-bias
 
 overhead_class: medium
-overhead_detail: "No QPU sampling overhead factor (γ²) — mitigation is entirely classical post-processing. Classical cost is substantial: Pauli propagation scales as O(2^N) terms where N is the number of Pauli rotation gates, truncated via max_err_terms and max_obs_terms. Shot count increases with the number of Pauli terms in the noise-mitigating observable (O̊). Noise learning on QPU (NoiseLearnerV3) is required before the main execution. Residual bias from truncation depends on max_err_terms and max_obs_terms settings."
+overhead_detail: "No QPU sampling overhead factor (γ²) — mitigation is entirely classical pre-processing (building the noise-mitigating observable), plus TREX rescaling in post-processing if TREX is added. Classical cost is substantial: Pauli propagation scales as O(2^N) terms where N is the number of Pauli rotation gates, truncated via max_err_terms and max_obs_terms. Shot count increases with the number of Pauli terms in the noise-mitigating observable (O̊). Noise learning on QPU (NoiseLearnerV3) is required before the main execution. Residual bias from truncation depends on max_err_terms and max_obs_terms settings."
 requires_noise_learning: true
 requires_hardware: true
 
 resilience_level_activation: null
 api_class: "qiskit_addon_pna.generate_noise_mitigating_observable"
-api_guide: "https://qiskit.github.io/qiskit-addon-pna/"
+api_guide: "https://quantum.cloud.ibm.com/docs/en/tools/qiskit-addon-pna"
 
 use_when:
   - "Estimating expectation values of Pauli observables affected by 2-qubit gate noise on hardware"
@@ -47,7 +47,7 @@ prerequisites:
   - "samplomatic installed (for circuit boxing pass manager and build)"
   - "qiskit-addon-utils installed (for post-processing utilities)"
   - "ISA circuit transpiled to the target backend"
-  - "Circuit boxed with InjectNoise and Twirl annotations via samplomatic generate_boxing_pass_manager"
+  - "Circuit boxed with Twirl and InjectNoise annotations via samplomatic generate_boxing_pass_manager"
   - "Noise model learned via NoiseLearnerV3 and associated with circuit boxes as PauliLindbladMap objects"
   - "Hardware backend supporting the Executor primitive"
   - "generate_noise_mitigating_observable called within an if __name__ == '__main__' guard when using num_processes > 1"
@@ -63,7 +63,8 @@ notes_composability: >
   EstimatorV2 options. TREX-style readout correction is the standard
   complement: learned measurement noise is applied as a post-processing
   rescaling via trex_factors from qiskit_addon_utils. Dynamical decoupling
-  can be applied to the ISA circuit before boxing. The IBM docs document PNA
+  is added to the template circuit after twirling, as for any Executor workload
+  (see dynamical-decoupling.md). The IBM docs document PNA
   only with TREX and post-selection. Stacking it with gate-folding ZNE, PEA, PEC
   or PEC+SLC is untested: all of them correct the same learned gate noise, so
   applying two to the same layers would likely over-correct.
@@ -75,19 +76,19 @@ references:
 
 related_docs:
   - title: "PNA addon documentation"
-    url: "https://qiskit.github.io/qiskit-addon-pna/"
+    url: "https://quantum.cloud.ibm.com/docs/en/tools/qiskit-addon-pna"
     type: external
   - title: "PNA tutorial: Improving expectation values with propagated noise absorption"
-    url: "https://qiskit.github.io/qiskit-addon-pna/tutorials/01_generate_noise_mitigating_observable.html"
+    url: "https://quantum.cloud.ibm.com/docs/en/tutorials/propagated-noise-absorption"
     type: tutorial
   - title: "Directed execution model"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/directed-execution-model.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/directed-execution-model.md"
     type: guide
   - title: "Executor quickstart"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/get-started-with-executor.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/get-started-with-executor.md"
     type: guide
   - title: "Overview of noise management techniques"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/error-mitigation-overview.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/guides/error-mitigation-and-suppression-techniques.md"
     type: guide
 ---
 
@@ -141,7 +142,7 @@ if __name__ == "__main__":
     )
 ```
 
-`boxed_circuit` is an ISA circuit boxed with `InjectNoise` annotations via `samplomatic.transpiler.generate_boxing_pass_manager`. `refs_to_noise_model_map` is a `dict[str, PauliLindbladMap]` mapping each `InjectNoise` reference ID to its learned noise model. `obs_tilde` is a `SparsePauliOp` — the noise-mitigating observable to measure.
+`boxed_circuit` is an ISA circuit boxed with `Twirl` and `InjectNoise` annotations via `samplomatic.transpiler.generate_boxing_pass_manager`. `refs_to_noise_model_map` is a `dict[str, PauliLindbladMap]` mapping each `InjectNoise` reference ID to its learned noise model. `obs_tilde` is a `SparsePauliOp` — the noise-mitigating observable to measure.
 
 The function must be called in a `__name__ == "__main__"` guard when `num_processes > 1`, because it uses Python `multiprocessing`. After generating `obs_tilde`, select the largest-coefficient terms to measure, then execute via `Executor` using a `QuantumProgram` built from `samplomatic.build(boxed_circuit)`.
 
@@ -149,7 +150,7 @@ The function must be called in a `__name__ == "__main__"` guard when `num_proces
 
 PNA uses the Executor primitive and is incompatible with the EstimatorV2 options interface. The PNA tutorial and API docs combine it only with TREX and post-selection. No IBM source covers stacking it with gate-folding ZNE, PEA, PEC or PEC+SLC, all of which now also run on the Executor. They all correct the same learned gate noise, so applying PNA and one of them to the same layers would likely over-correct; treat any such combination as untested. SKILL.md Step 4c picks a single gate-error technique, so the skill does not stack them.
 
-TREX is the natural complement for readout noise: after executing via Executor, apply `trex_factors` from `qiskit_addon_utils.noise_management` to rescale the expectation values using the learned measurement noise model. Dynamical decoupling can be applied to the ISA circuit before boxing, and is compatible at the circuit level.
+TREX is the natural complement for readout noise: after executing via Executor, apply `trex_factors` from `qiskit_addon_utils.noise_management` to rescale the expectation values using the learned measurement noise model. Dynamical decoupling is compatible at the circuit level: add it to the template circuit from `samplomatic.build`, after twirling, as for any Executor workload (see `dynamical-decoupling.md`, "With the Executor").
 
 Post-selection on non-Markovian error checks ([`postselection-non-markovian`](./postselection-non-markovian.md)) is commonly used alongside PNA in the full workflow to discard non-Markovian shots, as demonstrated in the tutorial.
 

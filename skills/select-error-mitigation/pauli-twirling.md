@@ -18,29 +18,29 @@ overhead_detail: "Requires running num_randomizations circuit instances (default
 requires_noise_learning: false
 requires_hardware: true
 
-resilience_level_activation: null
-api_class: "qiskit_ibm_runtime.options.TwirlingOptions"
-api_guide: "https://quantum.cloud.ibm.com/docs/en/api/qiskit-ibm-runtime/options-twirling-options.md"
+resilience_level_activation: 2  # gate twirling, Estimator only. Measurement twirling is on from level 1, as part of TREX
+api_class: "qiskit_ibm_runtime.options_models.TwirlingOptions"
+api_guide: "https://quantum.cloud.ibm.com/docs/en/api/qiskit-ibm-runtime/options-models-twirling-options.md"
 
 use_when:
   - "Coherent noise from two-qubit gates is a significant noise source on the target backend"
   - "Combining with ZNE or PEC, both of which assume or benefit from Pauli-channel noise"
   - "Circuit uses standard Clifford two-qubit gates (CNOT, ECR, CZ)"
-  - "Estimator at resilience_level 2 (gate twirling is automatically enabled)"
+  - "Estimator at resilience_level 2 (gate twirling is automatically enabled; measurement twirling is already on from resilience_level 1, as part of TREX)"
   - "Sampler workflow where noise tailoring is beneficial before custom post-processing"
 
 avoid_when:
-  - "Circuit uses non-Clifford two-qubit gates (Pauli twirling is undefined for these)"
+  - "Circuit uses non-Clifford two-qubit gates other than fractional RZZ (Pauli twirling is undefined for these; fractional RZZ is covered by the next entry)"
   - "Circuit uses fractional RZZ gates with the server-side EstimatorV2/SamplerV2, which can't twirl them. The client-side Estimator/Sampler and the Executor can, with twirling.group=\"local_pauli\" (relatively untested; see \"Fractional gates\")"
-  - "Circuit uses fractional RX gates with the server-side EstimatorV2/SamplerV2 (qiskit-ibm-runtime < 0.50.0), which reject any fractional gate with gate twirling. The client-side Estimator/Sampler and the Executor (samplomatic) twirl RX-only fractional circuits"
-  - "Circuit uses stretches and twirling is set through the Estimator or Sampler options (incompatible). With samplomatic on the Executor, stretches can be added to the template circuit after twirling"
-  - "Executor workload with a dynamic circuit (mid-circuit measurement with conditional operations): samplomatic twirling does not support dynamic circuits"
+  - "Circuit uses fractional RX gates with the server-side EstimatorV2/SamplerV2 (the only primitives below qiskit-ibm-runtime 0.50.0), which reject any fractional gate with gate twirling. The client-side Estimator/Sampler and the Executor (samplomatic) twirl RX-only fractional circuits"
+  - "Circuit uses stretches and twirling is set through the Estimator or Sampler options (incompatible). The client-side primitives build the twirled template internally, so there is no step at which to add stretches after twirling. With samplomatic on the Executor, stretches can be added to the template circuit after twirling"
+  - "Dynamic circuit (mid-circuit measurement with conditional operations) on the client-side Estimator/Sampler or the Executor: their samplomatic-based twirling rejects if_else. The server-side EstimatorV2/SamplerV2 twirl only the gates outside conditional blocks"
   - "Measurement twirling with a circuit that uses the store instruction (incompatible)"
   - "Simulator without coherent noise (no benefit)"
   - "Circuit has many sequential entangling layers and the default strategy='active-accum' is used: it twirls every previously active qubit at every layer, and the added noisy gates can make results worse than no mitigation; use strategy='active' instead"
 
 prerequisites:
-  - "EstimatorV2, SamplerV2 or Executor primitive"
+  - "Estimator, Sampler (server- or client-side) or Executor primitive"
   - "Circuit uses only Clifford two-qubit gates, or fractional RZZ gates with twirling.group=\"local_pauli\" on the client-side Estimator/Sampler or the Executor (fractional RX single-qubit gates are allowed there with any group)"
 
 compatible_with:
@@ -69,20 +69,17 @@ related_docs:
   - title: "Error mitigation and suppression techniques: Pauli twirling"
     url: "https://quantum.cloud.ibm.com/docs/en/guides/error-mitigation-and-suppression-techniques.md#pauli-twirling"
     type: guide
-  - title: "Overview of noise management techniques"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/error-mitigation-overview.md"
-    type: guide
   - title: "Configure noise management with Estimator"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/estimator-noise-management.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/estimator-noise-management.md"
     type: guide
   - title: "Configure noise management with Sampler"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/sampler-noise-management.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/sampler-noise-management.md"
     type: guide
   - title: "Combine error mitigation options with the Estimator primitive"
     url: "https://quantum.cloud.ibm.com/docs/en/tutorials/combine-error-mitigation-techniques.md"
     type: tutorial
-  - title: "TwirlingOptions API reference"
-    url: "https://quantum.cloud.ibm.com/docs/en/api/qiskit-ibm-runtime/options-twirling-options.md"
+  - title: "TwirlingOptions API reference (client-side primitives)"
+    url: "https://quantum.cloud.ibm.com/docs/en/api/qiskit-ibm-runtime/options-models-twirling-options.md"
     type: api-reference
 ---
 
@@ -95,13 +92,18 @@ Pauli twirling is a noise-tailoring technique that converts arbitrary gate noise
 - Coherent errors from two-qubit gates are a known noise source on the target backend — noise-tailoring them into a Pauli channel reduces quadratic accumulation to linear.
 - Using ZNE or PEC: both techniques benefit from Pauli-channel noise structure, and twirling ensures this assumption holds in practice.
 - Circuit uses standard Clifford two-qubit gates. The technique is only defined for operations in the Clifford group.
-- For Estimator: gate twirling is automatically enabled at `resilience_level = 2`.
+- For Estimator: gate twirling is automatically enabled at `resilience_level = 2`. Measurement twirling is on from `resilience_level = 1`, because TREX relies on it (`trex.md`). Whenever TREX is on (`resilience.measure_mitigation = True`), measurement twirling is applied even if `twirling.enable_measure = False`. On the Sampler, both are off by default (`enable_gates`, `enable_measure`).
+
+This page is about gate twirling. Measurement twirling is covered here only where it shares a restriction with gate twirling (mid-circuit measurements, the `store` instruction, dynamic circuits); its use for readout mitigation is TREX.
 
 ## When not to use
 
-- Circuit uses non-Clifford two-qubit gates (twirling not defined for these gates).
+- Circuit uses non-Clifford two-qubit gates other than fractional RZZ (twirling not defined for these gates).
 - Circuit uses fractional RZZ gates with the server-side primitives. With the client-side primitives or the Executor, set `group="local_pauli"` (see below).
-- Circuit uses fractional RX gates with the server-side `EstimatorV2`/`SamplerV2` (`qiskit-ibm-runtime < 0.50.0`).
+- Circuit uses fractional RX gates with the server-side `EstimatorV2`/`SamplerV2` (the only primitives below `qiskit-ibm-runtime` 0.50.0).
+- Dynamic circuit with conditional operations on the client-side Estimator/Sampler or the Executor: twirling there is built with samplomatic, which rejects `if_else`.
+- Simulator without coherent noise modeling (no benefit).
+- Sampler jobs with no post-processing that reduces the error: less value there.
 
 ### Fractional gates
 
@@ -109,9 +111,7 @@ The client-side Estimator and Sampler (`qiskit-ibm-runtime >= 0.50.0`) and the E
 
 **Twirling with `rzz` is relatively untested.** The checks below confirm that the jobs build and run, not that the mitigation works: `local_pauli` twirls each `rzz` only with the Paulis that commute with it, so less of the noise is tailored into the Pauli channel that PEA and PEC assume. When recommending any technique that twirls `rzz`, warn the researcher in the output and suggest comparing against an unmitigated run before trusting the result.
 
-Checked against qiskit-ibm-runtime 0.52.0, qiskit-mitigation 0.1.1 and samplomatic 0.21.0, on a 4-qubit circuit with 4 `rzz` and 4 `cx` gates (FakeManilaV2 with `rzz` and `rx` added to its target). With the default group, twirling, gate-folding ZNE, PEA and PEC all failed with the `BuildError` on the client-side Estimator, and `samplomatic.build` failed the same way. With `local_pauli`, twirling and gate-folding ZNE ran, and a noiseless twirled run matched the exact value (0.062 ± 0.009 against 0.065). PEA and PEC need more than this setting: their injected noise must commute with `rzz`, which on the Executor means `inject_noise_site="before"`, and which the client-side Estimator can't guarantee (see their "Fractional gates" sections).
-- Simulator without coherent noise modeling (no benefit).
-- There is less value when used in Sampler jobs, if there is no additional post-processing to reduce the erorr.
+Checked against qiskit-ibm-runtime 0.52.0, qiskit-mitigation 0.1.1 and samplomatic 0.21.0, on a 4-qubit circuit with 4 `rzz` and 4 `cx` gates (FakeManilaV2 with `rzz` and `rx` added to its target). With the default group, twirling, gate-folding ZNE, PEA and PEC all failed with the `BuildError` on the client-side Estimator, and `samplomatic.build` failed the same way. With `local_pauli`, twirling and gate-folding ZNE ran, and a noiseless twirled run matched the exact value (0.062 ± 0.009 against 0.065). Gate-folding ZNE still counts as incompatible with fractional gates on the client-side Estimator, because IBM's feature-compatibility table lists the pair (see `zne-gate-folding.md`), so resilience level 2 is not an option for a fractional-gate circuit there. PEA and PEC need more than this setting: their injected noise must commute with `rzz`, which on the Executor means `inject_noise_site="before"`, and which the client-side Estimator can't guarantee (see their "Fractional gates" sections).
 
 ## Trade-offs
 
@@ -167,4 +167,4 @@ samplomatic spells the strategies with underscores (`"active"`, `"active_accum"`
 
 ## Composability
 
-Gate twirling is a prerequisite for PEA and is automatically enabled when `amplifier="pea"` is set. Strongly recommended alongside ZNE and PEC. Compatible with dynamical decoupling and TREX. When DD is added by hand (for example on the Executor), apply it after twirling; see `dynamical-decoupling.md`. Fractional RX gates work on the client-side Estimator/Sampler and the Executor, not on the server-side primitives. Fractional RZZ gates need `group="local_pauli"` on the same primitives (relatively untested), and PEA and PEC with RZZ also need the Executor (see their pages); other non-Clifford entanglers are not twirled. Incompatible with stretches when set through the Estimator or Sampler options; with samplomatic on the Executor, stretch-based DD can be added to the template circuit after twirling (see `dynamical-decoupling.md`). With the Estimator or Sampler options, gates inside conditional blocks of a dynamic circuit are not twirled, and measurement twirling applies only to terminal measurements. On the Executor, samplomatic twirling does not support dynamic circuits.
+Gate twirling is a prerequisite for PEA and is automatically enabled when `amplifier="pea"` is set. Strongly recommended alongside ZNE and PEC. Compatible with dynamical decoupling and TREX. When DD is added by hand (for example on the Executor), apply it after twirling; see `dynamical-decoupling.md`. Fractional RX gates work on the client-side Estimator/Sampler and the Executor, not on the server-side primitives. Fractional RZZ gates need `group="local_pauli"` on the same primitives (relatively untested), and PEA and PEC with RZZ also need the Executor (see their pages); other non-Clifford entanglers are not twirled. Incompatible with stretches when set through the Estimator or Sampler options, client-side ones included: they build the twirled template internally, so stretches can't be added after twirling. With samplomatic on the Executor, stretch-based DD can be added to the template circuit after twirling (see `dynamical-decoupling.md`). Dynamic circuits with conditional operations can't be twirled on the client-side Estimator/Sampler or the Executor, which all twirl with samplomatic. On the server-side EstimatorV2/SamplerV2, gates inside conditional blocks are not twirled. Measurement twirling applies only to terminal measurements.

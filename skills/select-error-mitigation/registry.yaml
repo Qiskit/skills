@@ -12,8 +12,11 @@
 #   primitive:        List of supported primitives: estimator, sampler, executor
 #   overhead_class:   none | low | medium | high | exponential
 #   estimate_bias:    unbiased | reduced-bias | not-applicable
-#   resilience_level: Resilience level that activates this technique (null = manual only)
-#   path:             Path to the full capability definition page
+#   resilience_level: Lowest Estimator resilience level that turns this technique on
+#                     (null = no resilience level turns it on; set it through options)
+#   path:             Path to the full capability definition page, relative to this
+#                     directory, or a URL for an entry with no local page
+#   external:         true for an entry with no local page, documented only at its URL
 #   external_package: External package the capability always requires
 #   executor_package: Package needed only when the capability is used with the Executor
 
@@ -26,7 +29,7 @@ capabilities:
     overhead_class: none
     estimate_bias: not-applicable
     resilience_level: 0
-    path: .claude/skills/select-error-mitigation/no-mitigation.md
+    path: no-mitigation.md
 
   - id: dynamical-decoupling
     name: "Dynamical Decoupling"
@@ -35,7 +38,7 @@ capabilities:
     overhead_class: low
     estimate_bias: not-applicable
     resilience_level: null
-    path: .claude/skills/select-error-mitigation/dynamical-decoupling.md
+    path: dynamical-decoupling.md
 
   - id: pauli-twirling
     name: "Pauli Twirling (gate twirling)"
@@ -43,8 +46,8 @@ capabilities:
     primitive: [estimator, sampler, executor]
     overhead_class: low
     estimate_bias: not-applicable
-    resilience_level: null  # auto-enabled for Estimator at resilience_level 2
-    path: .claude/skills/select-error-mitigation/pauli-twirling.md
+    resilience_level: 2  # gate twirling, Estimator only. Measurement twirling is on from level 1, as part of TREX
+    path: pauli-twirling.md
 
   - id: trex
     name: "Twirled Readout Error eXtinction (TREX)"
@@ -53,7 +56,7 @@ capabilities:
     overhead_class: low
     estimate_bias: reduced-bias
     resilience_level: 1
-    path: .claude/skills/select-error-mitigation/trex.md
+    path: trex.md
     executor_package: qiskit-mitigation
 
   - id: zne-gate-folding
@@ -63,7 +66,7 @@ capabilities:
     overhead_class: medium
     estimate_bias: reduced-bias
     resilience_level: 2
-    path: .claude/skills/select-error-mitigation/zne-gate-folding.md
+    path: zne-gate-folding.md
     executor_package: qiskit-mitigation
 
   - id: zne-pea
@@ -73,7 +76,7 @@ capabilities:
     overhead_class: high
     estimate_bias: reduced-bias
     resilience_level: null
-    path: .claude/skills/select-error-mitigation/zne-pea.md
+    path: zne-pea.md
     executor_package: qiskit-mitigation
 
   - id: pec
@@ -83,7 +86,7 @@ capabilities:
     overhead_class: exponential
     estimate_bias: unbiased
     resilience_level: null
-    path: .claude/skills/select-error-mitigation/pec.md
+    path: pec.md
     executor_package: qiskit-mitigation
 
   - id: m3
@@ -93,20 +96,20 @@ capabilities:
     overhead_class: low
     estimate_bias: reduced-bias
     resilience_level: null
-    path: .claude/skills/select-error-mitigation/m3.md
+    path: m3.md
     external_package: mthree
 
-# Addon capabilities (external packages; documented in addon repos)
-# Listed here for completeness; agent should note these require external installation.
+# The entries below need an external package (external_package), or have no local page
+# (external: true). Note the install in the recommendation.
 
   - id: pec-slc
     name: "Probabilistic Error Cancellation with Shaded Lightcones (PEC+SLC)"
     category: expectation-value-mitigation
     primitive: [executor]
-    overhead_class: high
+    overhead_class: exponential  # lower gamma^2 than full PEC, but it still grows exponentially with depth
     estimate_bias: reduced-bias  # tunable: unbiased at bias_tolerance=0; bounded bias otherwise
     resilience_level: null
-    path: .claude/skills/select-error-mitigation/pec-slc.md
+    path: pec-slc.md
     external_package: qiskit-addon-slc
 
   - id: obp
@@ -116,7 +119,7 @@ capabilities:
     overhead_class: medium
     estimate_bias: reduced-bias
     resilience_level: null
-    path: .claude/skills/select-error-mitigation/obp.md
+    path: obp.md
     external_package: qiskit-addon-obp
 
   - id: pna
@@ -126,7 +129,7 @@ capabilities:
     overhead_class: medium
     estimate_bias: reduced-bias
     resilience_level: null
-    path: .claude/skills/select-error-mitigation/pna.md
+    path: pna.md
     external_package: qiskit-addon-pna
 
   - id: postselection-non-markovian
@@ -136,7 +139,7 @@ capabilities:
     overhead_class: high
     estimate_bias: reduced-bias
     resilience_level: null
-    path: .claude/skills/select-error-mitigation/postselection-non-markovian.md
+    path: postselection-non-markovian.md
     external_package: qiskit-mitigation
 
   - id: sqd

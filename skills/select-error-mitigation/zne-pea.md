@@ -19,7 +19,7 @@ requires_noise_learning: true
 requires_hardware: true
 
 resilience_level_activation: null
-api_class: "qiskit_ibm_runtime.options.ZneOptions"
+api_class: "qiskit_ibm_runtime.options_models.ZneOptions"
 api_guide: "https://quantum.cloud.ibm.com/docs/en/guides/error-mitigation-and-suppression-techniques.md#pea"
 
 use_when:
@@ -33,18 +33,19 @@ use_when:
 
 avoid_when:
   - "Small or shallow circuits where the noise learning overhead exceeds the benefit (use ZNE with gate folding instead)"
-  - "Circuit uses fractional RZZ gates on the Estimator (server-side or client-side): noise injection fails on RZZ there. The Executor with qiskit-mitigation works with twirling_group=\"local_pauli\" and inject_noise_site=\"before\" (relatively untested; see \"Fractional gates\"). Fractional RX gates are fine on the client-side Estimator and the Executor"
+  - "Circuit uses fractional RZZ gates on the Estimator (server-side or client-side): noise injection fails on RZZ there. The Executor with qiskit-mitigation works with twirling_group=\"local_pauli\" and inject_noise_site=\"before\" (relatively untested; see \"Fractional gates\"). Fractional RX gates are fine on the client-side Estimator and the Executor. IBM's feature-compatibility table lists PEA with RZZ as supported on the client-side Estimator with twirling.group=\"local_pauli\", but it still failed there on 0.52.1"
+  - "Circuit uses any fractional gate (RX or RZZ) on the server-side EstimatorV2 (the only Estimator below qiskit-ibm-runtime 0.50.0): PEA needs gate twirling, which rejects fractional gates there"
   - "Gate-folding ZNE is also enabled (pick one amplifier; incompatible)"
   - "PEC is also enabled in the same job (incompatible)"
   - "Time-sensitive execution where the noise learning delay is not acceptable"
   - "Backend noise drifts between the noise-learning phase and the amplified execution (TLS defects, Stark shifts, or calibration drift make the learned model stale and amplification unfaithful)"
   - "Target observables are high-weight / highly non-local (expectation values decay exponentially with weight and may not be reliably recoverable by extrapolation)"
-  - "SamplerV2 primitive"
+  - "Sampler primitive"
 
 prerequisites:
-  - "EstimatorV2 primitive, or the Executor primitive with qiskit-mitigation (pip install qiskit-mitigation)"
+  - "Estimator primitive (server- or client-side), or the Executor primitive with qiskit-mitigation (pip install qiskit-mitigation)"
   - "Hardware backend"
-  - "ISA circuit whose two-qubit gates are Clifford, or fractional RZZ on the Executor with twirling_group=\"local_pauli\" and inject_noise_site=\"before\"; fractional RX gates are allowed"
+  - "ISA circuit whose two-qubit gates are Clifford, or fractional RZZ on the Executor with twirling_group=\"local_pauli\" and inject_noise_site=\"before\"; fractional RX gates are allowed on the client-side Estimator and the Executor, not on the server-side EstimatorV2"
   - "Gate twirling is required (automatically enabled when amplifier='pea' is set)"
 
 compatible_with:
@@ -74,13 +75,10 @@ related_docs:
     url: "https://quantum.cloud.ibm.com/docs/en/guides/error-mitigation-and-suppression-techniques.md#pea"
     type: guide
   - title: "Noise learning"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/noise-learning.md"
-    type: guide
-  - title: "Overview of noise management techniques"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/error-mitigation-overview.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/noise-learning.md"
     type: guide
   - title: "Configure noise management with Estimator"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/estimator-noise-management.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/estimator-noise-management.md"
     type: guide
   - title: "Utility-scale PEA experiment tutorial"
     url: "https://quantum.cloud.ibm.com/docs/en/tutorials/probabilistic-error-amplification.md"
@@ -94,14 +92,17 @@ related_docs:
   - title: "ResilienceOptionsV2 API reference"
     url: "https://quantum.cloud.ibm.com/docs/en/api/qiskit-ibm-runtime/options-resilience-options-v2.md"
     type: api-reference
-  - title: "NoiseLearner API reference"
+  - title: "NoiseLearnerV3 API reference (client-side Estimator)"
+    url: "https://quantum.cloud.ibm.com/docs/en/api/qiskit-ibm-runtime/noise-learner-v3.md"
+    type: api-reference
+  - title: "NoiseLearner API reference (server-side EstimatorV2 only)"
     url: "https://quantum.cloud.ibm.com/docs/en/api/qiskit-ibm-runtime/noise-learner.md"
     type: api-reference
 ---
 
 ## Summary
 
-Probabilistic Error Amplification is a ZNE amplification technique that addresses the main limitation of gate folding: inaccurate noise amplification for complex circuits. PEA works in three stages. First, a learning phase runs circuits to reconstruct the twirled noise model of each unique layer of entangling gates in the target circuit (a separate `NoiseLearnerV3` job with the client-side Estimator; see Configuration). Second, the circuits are executed at each noise factor, where the noise in each entangling layer is amplified by probabilistically injecting single-qubit noise proportional to the learned noise model. Third, the expectation values at each noise factor are extrapolated to zero noise. Because PEA amplifies based on a learned model rather than repetition, it produces more accurate amplification for utility-scale circuits with complex noise. It was demonstrated in the "Evidence for the utility of quantum computing before fault tolerance" experiment (Kim et al., *Nature* 618, 2023) on **127 qubits** running a **Trotterized 2D transverse-field (kicked) Ising model** — up to 60 two-qubit-gate layers / 2,880 CNOTs — with results verified against exact and tensor-network simulation in the classically tractable regime. That workload (a repeating-layer 2D Ising Trotter circuit measuring magnetization) is essentially the canonical PEA use case, so a circuit of that family on current hardware is squarely in scope.
+Probabilistic Error Amplification is a ZNE amplification technique that addresses the main limitation of gate folding: inaccurate noise amplification for complex circuits. PEA works in three stages. First, a learning phase runs circuits to reconstruct the twirled noise model of each unique layer of entangling gates in the target circuit (a separate `NoiseLearnerV3` job with the client-side Estimator; with the server-side `EstimatorV2`, the service learns it, or a separate `NoiseLearner` job does. Each Estimator accepts only its own learner's results; see Configuration). Second, the circuits are executed at each noise factor, where the noise in each entangling layer is amplified by probabilistically injecting single-qubit noise proportional to the learned noise model. Third, the expectation values at each noise factor are extrapolated to zero noise. Because PEA amplifies based on a learned model rather than repetition, it produces more accurate amplification for utility-scale circuits with complex noise. It was demonstrated in the "Evidence for the utility of quantum computing before fault tolerance" experiment (Kim et al., *Nature* 618, 2023) on **127 qubits** running a **Trotterized 2D transverse-field (kicked) Ising model** — up to 60 two-qubit-gate layers / 2,880 CNOTs — with results verified against exact and tensor-network simulation in the classically tractable regime. That workload (a repeating-layer 2D Ising Trotter circuit measuring magnetization) is essentially the canonical PEA use case, so a circuit of that family on current hardware is squarely in scope.
 
 For why PEA amplifies from a learned model rather than by folding, and the assumptions that model makes (repeating Clifford layers, local sparse noise, no drift between learning and execution), see `references/pea-background.md`.
 
@@ -135,16 +136,18 @@ For why PEA amplifies from a learned model rather than by folding, and the assum
 
 ### Fractional gates
 
-PEA works with fractional `rx` gates with any twirling group, because `rx` is a single-qubit gate and leaves the twirled entanglers unchanged. With fractional `rzz`, a non-Clifford entangler, the default group fails at build time with `BuildError: Non-Clifford and unbound fractional entanglers are only supported for Twirl with 'GroupMode LOCAL_PAULI'`. `local_pauli` twirling fixes the build, but PEA also injects noise after each layer by default. A sampled noise Pauli that doesn't commute with `rzz` can't be propagated through it, and sampling fails with `SamplexRuntimeError: Pauli values not in the commutant of 'rzz' cannot be propagated`. Whether a run hits this is random: it passed with small rates and few randomizations, and failed with realistic ones. So:
+On the client-side Estimator and the Executor, PEA works with fractional `rx` gates with any twirling group, because `rx` is a single-qubit gate and leaves the twirled entanglers unchanged. With fractional `rzz`, a non-Clifford entangler, the default group fails at build time with `BuildError: Non-Clifford and unbound fractional entanglers are only supported for Twirl with 'GroupMode LOCAL_PAULI'`. `local_pauli` twirling fixes the build, but PEA also injects noise after each layer by default. A sampled noise Pauli that doesn't commute with `rzz` can't be propagated through it, and sampling fails with `SamplexRuntimeError: Pauli values not in the commutant of 'rzz' cannot be propagated`. Whether a run hits this is random: it passed with small rates and few randomizations, and failed with realistic ones. So:
 - **Executor (`qiskit-mitigation`):** pass `twirling_group="local_pauli"` and `inject_noise_site="before"` in the task's `custom_boxing_options`. This ran reliably.
 - **Client-side Estimator:** `twirling.group = "local_pauli"` is not enough, and the Estimator options have no setting for the injection site. Treat PEA with `rzz` as unsupported there; move the workload to the Executor.
-- **Server-side `EstimatorV2`:** no `group` option; unsupported.
+- **Server-side `EstimatorV2`:** no `group` option, and gate twirling rejects any fractional gate; unsupported for both `rx` and `rzz`.
 
 Whether `NoiseLearnerV3` learns a model that matches `inject_noise_site="before"` is untested.
 
+IBM's client-side feature-compatibility table lists PEA with fractional RZZ as supported with `twirling.group="local_pauli"`, but rechecked on qiskit-ibm-runtime 0.52.1 PEA still failed with the `SamplexRuntimeError` at every setting tried, including a rate of 3e-3 with 32 randomizations. Until a release fixes this, follow the checks here and mention the discrepancy in the output.
+
 **Twirling with `rzz` is relatively untested.** The checks below confirm that the jobs build and run, not that the mitigation works: `local_pauli` twirls each `rzz` only with the Paulis that commute with it, so less of the noise is tailored into the Pauli channel that PEA and PEC assume. When recommending any technique that twirls `rzz`, warn the researcher in the output and suggest comparing against an unmitigated run before trusting the result.
 
-Checked against qiskit-ibm-runtime 0.52.0, qiskit-mitigation 0.1.1 and samplomatic 0.21.0, on a 5-qubit `rx` + `cx` circuit on FakeManilaV2 with `rx` added to its target, and on a 4-qubit circuit with 4 `rzz` and 4 `cx` gates. PEA ran end to end with a hand-built `PauliLindbladMap` per unique layer (the `generate_random_pauli_lindblad_noise` pattern in the [PEC with TREX guide](https://quantum.cloud.ibm.com/docs/en/addons/qiskit-mitigation/guides/pec-with-trex)), passed as `resilience.layer_noise_model` on the Estimator and as `noise_maps` to the `qiskit-mitigation` task on an `AerSimulator` Executor. Replacing two `cx` with `rzz` failed on both with the default group. With `local_pauli`, the Estimator ran only when the noise model's rates were small (3e-3, 32 randomizations) and failed with the `SamplexRuntimeError` at higher rates (0.3) or 1024 randomizations; the Executor with `inject_noise_site="before"` ran at rate 0.3 and 1024 randomizations. A hand-built map checks only that the job builds and runs; it says nothing about how well the technique works, which needs a model learned on hardware.
+Checked against qiskit-ibm-runtime 0.52.0, qiskit-mitigation 0.1.1 and samplomatic 0.21.0, on a 5-qubit `rx` + `cx` circuit on FakeManilaV2 with `rx` added to its target, and on a 4-qubit circuit with 4 `rzz` and 4 `cx` gates. PEA ran end to end with a hand-built `PauliLindbladMap` per unique layer (the `generate_random_pauli_lindblad_noise` pattern in the [PEC with TREX guide](https://quantum.cloud.ibm.com/docs/en/tools/qiskit-mitigation/guides/pec-with-trex)), passed as `resilience.layer_noise_model` on the Estimator and as `noise_maps` to the `qiskit-mitigation` task on an `AerSimulator` Executor. Replacing two `cx` with `rzz` failed on both with the default group. With `local_pauli`, the Estimator on 0.52.0 ran only when the noise model's rates were small (3e-3, 32 randomizations) and failed with the `SamplexRuntimeError` at higher rates (0.3) or 1024 randomizations (on 0.52.1 it failed even at the small rates, see above); the Executor with `inject_noise_site="before"` ran at rate 0.3 and 1024 randomizations. A hand-built map checks only that the job builds and runs; it says nothing about how well the technique works, which needs a model learned on hardware.
 
 ## Configuration
 
@@ -174,13 +177,13 @@ estimator.options.resilience.layer_noise_model = zip(layers, learner_result.to_p
 job = estimator.run(pubs)
 ```
 
-Gate twirling is automatically enabled when `amplifier="pea"` is set. The default noise factors for PEA are `(1, 1.5, 2)`, narrower than the gate-folding defaults `(1, 3, 5)`, reflecting the more accurate amplification. PEA's amplification is exact in the learned model: to reach gain `G` it multiplies each layer's learned Pauli-Lindblad rates `λ` by `α = G − 1` (the map `e^{αL}`) and injects Pauli errors before the layer with probability `p = (1 − e^{−2(G−1)λ})/2`. This is why the factors sit close to 1 — the noise is amplified accurately from the model rather than by crudely repeating gates.
+Gate twirling is automatically enabled when `amplifier="pea"` is set. The default noise factors for PEA are `(1, 1.5, 2)`, narrower than the gate-folding defaults `(1, 3, 5)`, reflecting the more accurate amplification. PEA's amplification is exact in the learned model: to reach gain `G` it multiplies each layer's learned Pauli-Lindblad rates `λ` by `α = G − 1` (the map `e^{αL}`) and injects Pauli errors after the layer (the default injection site) with probability `p = (1 − e^{−2(G−1)λ})/2`. This is why the factors sit close to 1 — the noise is amplified accurately from the model rather than by crudely repeating gates.
 
 **Extrapolator note.** The foundational PEA experiment (Kim et al., *Nature* 618, 2023) used small gains — `G ∈ {1, 1.2, 1.6}` and `{1, 1.3, 1.6}` — with an **exponential** extrapolation, reporting "reduced bias from exponential extrapolation in comparison with linear extrapolation." So exponential is the intended default for PEA *when the fit is well-resolved*, not linear. The catch is stability: over such a narrow, low-gain grid an exponential fit can blow up near zero noise (values in the hundreds, or negative). The paper's remedy is to **iteratively downgrade the extrapolation model complexity** when the fit is not well resolved — i.e. fall back exponential → low-degree polynomial → linear rather than committing to linear up front. Provide the extrapolator as an ordered list (`["exponential", "linear"]`) so the runtime takes the first successful fit. When comparing PEA against gate folding empirically, use the fair-comparison protocol in `verification.md` ("Comparing ZNE amplifiers fairly"), which controls for the different grids.
 
 ### With the Executor (qiskit-mitigation)
 
-Checked against qiskit-mitigation 0.1.1. `learned_noise` maps each `InjectNoise` reference to its learned `PauliLindbladMap`, for the layers `task.find_unique_layers(circuit, boxing_options)` returns with an `InjectNoise` annotation (not the measurement layer). The guide learns it with `qiskit-noise-learning`. Noise factors can be non-integer; the guide uses `[1, 2, 3]`, and the package default is `(1, 3, 5)`, not the Estimator's `(1, 1.5, 2)`. The injected noise is sampled once per randomization, so use many randomizations with few shots each. See the [PEA guide](https://quantum.cloud.ibm.com/docs/en/addons/qiskit-mitigation/guides/pea-with-noise-learning).
+Checked against qiskit-mitigation 0.1.1. `learned_noise` maps each `InjectNoise` reference to its learned `PauliLindbladMap`, for the layers `task.find_unique_layers(circuit, boxing_options)` returns with an `InjectNoise` annotation (not the measurement layer). The guide learns it with `qiskit-noise-learning`. Noise factors can be non-integer; the guide uses `[1, 2, 3]`, and the package default is `(1, 3, 5)`, not the Estimator's `(1, 1.5, 2)`. The injected noise is sampled once per randomization, so use many randomizations with few shots each. See the [PEA guide](https://quantum.cloud.ibm.com/docs/en/tools/qiskit-mitigation/guides/pea-with-noise-learning).
 
 ```python
 from qiskit_ibm_runtime import Executor
@@ -199,7 +202,7 @@ result = task.postprocess(Executor(backend).run(program).result(), extrapolator=
 
 PEA requires gate twirling (auto-enabled), and the requirement is structural, not incidental: twirling converts the arbitrary physical noise channel of each layer into a stochastic Pauli channel, "suppressing off-diagonal coherent error contributions." That Pauli channel is exactly the object the noise-learning phase reconstructs and the amplifier scales — without twirling there is no faithful learned model to amplify from. TREX is compatible and recommended as the measurement-error component. Cannot be combined with gate-folding ZNE (both are ZNE amplifiers; only one is active at a time) or with PEC. Stacking with PNA or PEC+SLC is undocumented: they correct the same learned gate noise, so the combination would likely over-correct and is untested. Dynamical decoupling is compatible and complementary — DD suppresses coherent idle-time errors that twirling alone leaves behind.
 
-A noise model learned in a previous run can be reused by passing it again via `resilience.layer_noise_model`, which skips the learning job:
+A noise model learned in a previous run can be reused by passing it again via `resilience.layer_noise_model`, which skips the learning job. On the client-side Estimator, pass a `NoiseLearnerV3` result as below; on the server-side `EstimatorV2`, pass the `NoiseLearner` result itself. Neither Estimator accepts the other learner's results:
 
 ```python
 estimator.options.resilience.layer_noise_model = zip(layers, previous_learner_result.to_pauli_lindblad_maps())
@@ -207,7 +210,7 @@ estimator.options.resilience.layer_noise_model = zip(layers, previous_learner_re
 
 ## Reducing PEA's cost
 
-PEA's dominant cost is the per-layer noise-learning phase. Two levers within Runtime, plus one research direction:
+PEA's dominant cost is the per-layer noise-learning phase. Two levers reduce it:
 
 - **Reuse the learned model.** The single most effective cost reduction when the same layer structure and backend recur: learn once, then pass `resilience.layer_noise_model` on subsequent jobs (above). Valid only while the noise has not drifted since learning (see the drift `avoid_when`) — reuse across a stable calibration window, re-learn after recalibration.
-- **Learn only the layers that matter.** Every layer passed to `NoiseLearnerV3` is a separate learning experiment; compare the count from SKILL.md Phase 1.5 with the circuit's true number of distinct entangling layers.
+- **Learn only the layers that matter.** Every layer passed to `NoiseLearnerV3` (or learned by the server-side `NoiseLearner`) is a separate learning experiment; compare the count from SKILL.md Phase 1.5 with the circuit's true number of distinct entangling layers.

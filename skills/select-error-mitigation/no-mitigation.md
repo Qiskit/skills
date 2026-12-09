@@ -19,8 +19,8 @@ requires_noise_learning: false
 requires_hardware: false
 
 resilience_level_activation: 0
-api_class: "qiskit_ibm_runtime.options.EstimatorOptions"
-api_guide: "https://quantum.cloud.ibm.com/docs/en/guides/estimator-noise-management.md#resilience"
+api_class: "qiskit_ibm_runtime.options_models.EstimatorOptions"
+api_guide: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/estimator-noise-management.md#resilience"
 
 use_when:
   - "Researching or benchmarking raw hardware noise"
@@ -33,7 +33,7 @@ avoid_when:
   - "Readout errors are non-trivial and expectation values are the output"
 
 prerequisites:
-  - "EstimatorV2, SamplerV2 or Executor primitive"
+  - "Estimator, Sampler (server- or client-side) or Executor primitive"
 
 compatible_with:
   - any
@@ -43,13 +43,13 @@ references: []
 
 related_docs:
   - title: "Overview of noise management techniques"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/error-mitigation-overview.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/guides/error-mitigation-and-suppression-techniques.md"
     type: guide
   - title: "Configure noise management with Estimator"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/estimator-noise-management.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/estimator-noise-management.md"
     type: guide
   - title: "Specify Estimator options"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/estimator-options.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/estimator-options.md"
     type: guide
   - title: "EstimatorOptions API reference"
     url: "https://quantum.cloud.ibm.com/docs/en/api/qiskit-ibm-runtime/options-estimator-options.md"
