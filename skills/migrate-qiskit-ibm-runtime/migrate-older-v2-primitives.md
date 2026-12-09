@@ -1,7 +1,8 @@
 # Migrate older SamplerV2 and EstimatorV2 option forms
 
 This guide brings **older IBM Quantum `SamplerV2` / `EstimatorV2` code** — roughly the
-`qiskit-ibm-runtime` 0.24–0.32 window — up to the current server-side V2 shape. The
+`qiskit-ibm-runtime` 0.21–0.32 window — up to the current V2 options shape, which both the
+server-side and the client-side primitives accept. The
 primitive interfaces (`run()`, PUBs, result objects) are unchanged; what changed is **how
 you express options**.
 
@@ -42,7 +43,7 @@ releases. Two early forms were removed before the client-side split:
 
 | # | Incompatible change | Migration action |
 | - | ------------------- | ---------------- |
-| 1 | Flat options dictionary (e.g. `options={"log_level": ...}`)is no longer supported. | Move each key under the correct options group. See [Move a flat options dict into the nested tree](#move-a-flat-options-dict-into-the-nested-tree). |
+| 1 | Flat options dictionary (e.g. `options={"log_level": ...}`) is no longer supported. | Move each key under the correct options group. See [Move a flat options dict into the nested tree](#move-a-flat-options-dict-into-the-nested-tree). |
 | 2 | `optimization_level` option is no longer supported. | Remove it and set `optimization_level` on `generate_preset_pass_manager(...)`; feed the resulting ISA circuit to the primitive. See [Move optimization_level to the pass manager](#move-optimization_level-to-the-pass-manager). |
 
 ## Move a flat options dict into the nested tree
@@ -86,7 +87,9 @@ estimator.options.update(
 
 If you build typed options objects (`SamplerOptions` / `EstimatorOptions`) rather than plain
 dicts, the same nesting applies — construct the group objects, or pass nested dicts for the
-groups.
+groups. Import them from the module that matches the primitive: `qiskit_ibm_runtime.options` for
+the server-side primitives, `qiskit_ibm_runtime.options_models` for the client-side ones. The
+same-named classes are not interchangeable.
 
 ## Move `optimization_level` to the pass manager
 
@@ -123,12 +126,13 @@ Two things to watch when you make this move:
 
 **Binding the backend.** Older V2 code often also passes `backend=` or `session=` to the
 constructor, or a backend **name string** rather than a backend object. Converting those to
-`mode=` is a separate older-form fixup, documented in the the `execution-mode` section of
-[`migrate-non-primitive-apis.md`](migrate-non-primitive-apis.md).
+`mode=` is a separate older-form fixup, documented in the
+[Execution binding](migrate-non-primitive-apis.md#execution-binding-backend--session--mode)
+section of the non-primitive guide.
 
 **Going client-side.** After this guide, continue with
 [Migrate from server-side to client-side Sampler and Estimator](https://quantum.cloud.ibm.com/docs/guides/migrate-to-client-side-primitives) for the
-Executor-backed `SamplerV2` / `EstimatorV2`.
+Executor-backed `Sampler` / `Estimator`.
 
 **Coming from V1 primitives.** If your code still uses V1 (`quasi_dists`, `.values`, parallel-list `run()`), start at
 [`migrate-v1-to-client-side-primitives.md`](migrate-v1-to-client-side-primitives.md) instead —
