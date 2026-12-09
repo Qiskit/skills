@@ -29,17 +29,19 @@ description: Migrate a qiskit-ibm-runtime workload from any older version up to 
   to the client-side primitives (removed result modules, Executor `QuantumProgram`
   imports) are grounded in migrate-after-client-side-primitives.md. The non-primitive
   domains (account-channel, execution, programs, jobs-results, misc-deprecations) are
-  authored too, grounded in the shared migrate-non-primitive-apis.md guide. A change can still be marked `placeholder`
-  (detected + reported, not edited) when it is routed before its actions are
-  written — Phase 3 handles that, but no change ships as a placeholder today.
+  authored too, grounded in the shared migrate-non-primitive-apis.md guide. A change
+  can still be marked `placeholder` (detected + reported, not edited) when it is
+  routed before its actions are written — Phase 3 handles that, but no change ships
+  as a placeholder today.
 
   TWO-LAYER DESTINATION (see registry `target_rule`):
-    Hop A — reach the latest DOCUMENTED API (changes grounded in a release-note /
-      migration-guide `url`).
-    Hop B — adopt the CLIENT-SIDE (Executor-backed) primitives. Fully released in
-      qiskit-ibm-runtime 0.50.0, which also DEPRECATES the server-side
-      SamplerV2/EstimatorV2 in favor of them, and grounded in a PUBLISHED
-      migration guide (registry `url` / `companion_url`) like any hop-A change.
+    Hop A — reach the latest API: every change except `server-to-client` and the
+      two that depend on it (`noiselearner-to-v3`, `noiselearner-post-selection`).
+      Most hop-A changes ground in a local guide; a few in a published `url`.
+    Hop B — adopt the CLIENT-SIDE (Executor-backed) primitives (`server-to-client`).
+      Fully released in qiskit-ibm-runtime 0.50.0, which also DEPRECATES the
+      server-side SamplerV2/EstimatorV2 in favor of them, and grounded in a
+      PUBLISHED migration guide (registry `url` / `companion_url`).
       Run hop A before hop B, and attempt hop B only when the INSTALLED runtime
       is >= 0.50.0. From 0.52.0 the top-level Sampler/Estimator names resolve to
       the client-side classes; on 0.50.x/0.51.x they are still server-side.
@@ -82,8 +84,9 @@ Phase 1.
 Read `registry.yaml` in this skill's directory (the folder containing this file). Every `guide` /
 `companion_guide` path in it is relative to that same directory. It enumerates every supported
 change with its domain, version window, detection triggers, grounding source, and status. Read
-`target_rule` in full — it defines the **two-layer destination** (hop A = latest documented API;
-hop B = client-side primitives, released in `0.50.0`, grounded in a published guide) — and note
+`target_rule` in full — it defines the **two-layer destination** (hop A = every change that brings
+the code to the latest API without switching implementation; hop B = the `server-to-client` move to
+the client-side primitives, released in `0.50.0`, grounded in a published guide) — and note
 `min_runtime_version` and each change's `status`.
 
 Parse `$ARGUMENTS` for up to three things:
@@ -151,7 +154,8 @@ checklist items actually apply.
 Process detected changes in `order` (ascending). Every hop-A change sorts before the client-side
 **hop-B** `server-to-client` change, so code that a hop-A change writes (for example a
 `backend.run()` rewritten into a primitive call) still gets moved to the client side. Only the
-changes that require the client-side primitives (`noiselearner-*`) come after it. For each:
+changes that require the client-side primitives (`noiselearner-to-v3` and
+`noiselearner-post-selection`) come after it. For each:
 
 - If its `status` is `placeholder`, **or** its guide source cannot be resolved (no `url` and the
   local `guide` file is missing or absent), **report the change as recognized but not yet supported
@@ -163,8 +167,8 @@ changes that require the client-side primitives (`noiselearner-*`) come after it
   `qiskit-docs` MCP tools `search_docs_tool` / `get_page_tool`); **otherwise read the local `guide`
   file** in full. Each change has **exactly one** of the two — a published page, or a local guide
   file in this folder — so there is **no local fallback for a `url` entry**: if the fetch fails, say so and
-  make **no edits** for that change rather than migrating it from memory. Hop B is `url`-grounded
-  like hop A; the client-side primitives have their own published migration guide. Treat the guide's
+  make **no edits** for that change rather than migrating it from memory. Hop B (`server-to-client`)
+  is `url`-grounded: the client-side primitives have their own published migration guide. Treat the guide's
   incompatible-changes table(s) and worked sections as the authoritative checklist for Phase 5. If
   any input, output, or option is unclear, consult the reference links at the bottom of the guide
   before guessing.
@@ -242,6 +246,7 @@ change:
   whatever value happens to appear in the guide. A wrong-but-plausible value here changes results
   silently — it won't raise, and Phase 6's local verification only checks option paths/types, not
   behavior — so re-derive rather than pattern-match.
+
 ---
 
 ### Phase 6: Verify
@@ -250,8 +255,8 @@ These checks catch the most common breakage without submitting hardware jobs. Th
 **client-side destination** (hop B), so they are the same regardless of which change led there, and
 are kept self-contained here (they do not depend on the guide, which may be remote).
 
-These checks exercise the **migrated** code. Very old source (the guide's "Older V1 syntax you may
-need to modernize first" forms — `IBMSampler` / `IBMEstimator`, `IBMRuntimeService`,
+These checks exercise the **migrated** code. Very old source (the V1 primitives guide's "Older V1
+syntax you may need to modernize first" forms — `IBMSampler` / `IBMEstimator`, `IBMRuntimeService`,
 context-manager/constructor-input usage, `circuit_indices` / `observable_indices` — as well as
 removed non-primitive surface like `backend.run()`) generally won't even import on a current
 `qiskit-ibm-runtime`, so run these checks only **after** the legacy forms have been normalized and
@@ -351,7 +356,7 @@ not over-claim:
   - **Mitigation simulation costs memory.** The extra circuits (noise factors, twirling
     randomizations) multiply the simulation, so a large fake backend can exhaust memory. When the
     goal is only a syntax/option-path check, drop to a **small** fake backend (`FakeManilaV2`, 5
-    qubits) or a noiseless `AerSimulator`, and Cliffordize as below. On a noiseless backend, ZNE has
+    qubits) or a noiseless `AerSimulator`, and Cliffordize as described above. On a noiseless backend, ZNE has
     nothing to extrapolate from and warns "No positive, finite standard errors were found; falling
     back to an unweighted fit" — benign, and expected there.
   - **The deprecated server-side primitives still ignore these options locally.** The server-side
@@ -362,13 +367,16 @@ not over-claim:
     are verifying pre-hop-B code**, not as benign: the migration to the client-side primitives is
     incomplete.
 - **`NoiseLearnerV3` has no local testing mode.** If your migration added an explicit noise-learning
-  step (the guide's PEA/PEC section), you **cannot** run `NoiseLearnerV3` against a fake backend to
+  step (the V1 guide's "Estimator example (with noise learning)", or the published client-side
+  guide's PEA/PEC section), you **cannot** run `NoiseLearnerV3` against a fake backend to
   verify it: its `mode` accepts only a real `Backend`, `Session`, or `Batch`, so there is no
   simulator path. Do not attempt to construct or run it locally. This is the top-level
-  `qiskit_ibm_runtime.NoiseLearnerV3`, which is the class to use. Do not swap in the experimental
-  `executor_noise_learner.NoiseLearnerV3` (0.52.0) to get a local run, and do not recommend it.
-  Instead, verify the noise-learning
-  code by checking it against the API reference —
+  `qiskit_ibm_runtime.NoiseLearnerV3`, which is the class to use (the published guide and the
+  0.52.0 release notes call it the "server-side" learner because its learning runs on the service;
+  it is still the one the client-side Estimator pairs with). Do not swap in the experimental
+  "client-side" `executor_noise_learner.NoiseLearnerV3` (0.52.0) to get a local run, and do not
+  recommend it.
+  Instead, verify the noise-learning code by checking it against the API reference —
   https://quantum.cloud.ibm.com/docs/api/qiskit-ibm-runtime/noise-learner-v3-noise-learner-v3.md
   — confirming the constructor, `run(instructions)` input shape, and the unique-layer helper are
   used as documented. Byte-compile still applies, but state clearly in the report that this part is

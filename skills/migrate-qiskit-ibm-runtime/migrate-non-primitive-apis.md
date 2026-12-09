@@ -33,8 +33,8 @@ You do if any of the following appear in your code:
 - `job.stream_results(...)`, `job.interim_results(...)`, or a `callback=` expecting interim data.
 - `service.upload_program(...)`, `service.run(program_id=...)`, `RuntimeProgram`, or
   `RuntimeOptions`.
-- `job.program_id`, a comparison against qiskit's `JobStatus` enum, `job.queue_info()`,
-  `job.queue_usage()`, or `service.check_pending_jobs()`.
+- `job.program_id`, a comparison against qiskit's `JobStatus` enum, `job.queue_position()`,
+  `job.queue_info()`, `job.queue_usage()`, or `service.check_pending_jobs()`.
 - `backend.max_shots`, `backend.max_experiments`, `backend.max_circuits`, or `backend.defaults()`.
 - A retired cloud simulator: `ibmq_qasm_simulator`, `simulator_statevector`, `simulator_mps`,
   `simulator_stabilizer`, or `simulator_extended_stabilizer`.
@@ -536,7 +536,13 @@ This option exists only on `NoiseLearnerV3Options` (used by `NoiseLearnerV3`), n
 
 `NoiseLearner` only works with the legacy server-side primitives, and `NoiseLearnerV3`
 only works with Executor or client-side primitives (introduced in qiskit-ibm-runtime 0.50.0).
-`NoiseLearner` itself is deprecated as of 0.51.0. See [Migrate from `NoiseLearner` to `NoiseLearnerV3`](https://quantum.cloud.ibm.com/docs/guides/migrate-to-noise-learner-v3) for information on whether you should migrate.
+Use the top-level `qiskit_ibm_runtime.NoiseLearnerV3`. The published migration guide and the
+0.52.0 release notes call it the "server-side" `NoiseLearnerV3`, because its learning runs on the
+service, but it is still the learner the client-side primitives pair with. The "client-side"
+`executor_noise_learner.NoiseLearnerV3` added in 0.52.0 is experimental; do not migrate to it.
+`NoiseLearner` is deprecated as of 0.51.0, but keep it for as long as the code uses the
+server-side primitives: it is the only learner they accept, so it moves to `NoiseLearnerV3`
+together with the client-side migration, not on its own. See [Migrate from `NoiseLearner` to `NoiseLearnerV3`](https://quantum.cloud.ibm.com/docs/guides/migrate-to-noise-learner-v3) for information on whether you should migrate.
 
 
 ```python
@@ -575,7 +581,7 @@ backend attribute. Shot and circuit counts are governed by account and plan **jo
 
 | # | Incompatible change | Migration action |
 | - | ------------------- | ---------------- |
-| 1 | `backend.max_shots` — often `shots = backend.max_shots` feeding a primitive's `default_shots` | Choose an explicit shot count. The Sampler's default is `4096`. The real ceiling is a job limit, not a backend field: at most **10 million executions** (circuits × shots) per Sampler job. With Pauli twirling enabled, `num_randomizations` × `shots_per_randomization` sets the total instead. |
+| 1 | `backend.max_shots` — often `shots = backend.max_shots` feeding a primitive's `default_shots` | Choose an explicit shot count. The Sampler's default is `4096`. The real ceiling is a job limit, not a backend field: at most **10 million executions** (circuits × shots) per Sampler job. With Pauli twirling enabled, `options.twirling.num_randomizations` × `options.twirling.shots_per_randomization` sets the total instead (these twirling fields are current — unrelated to the removed `measure_noise_learning.shots_per_randomization`). |
 | 2 | `backend.max_experiments` | Remove the reference. There is no per-job circuit-count maximum to read back. |
 | 3 | `backend.max_circuits` / `backend.max_circuits()` | Remove the reference rather than branching on it — it returns `None`, so any comparison against it will misbehave. |
 

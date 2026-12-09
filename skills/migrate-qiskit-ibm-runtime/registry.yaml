@@ -17,16 +17,19 @@
 #
 # ─────────────────────────────────────────────────────────────────────────────
 # TWO-LAYER DESTINATION (read `target_rule` below in full):
-#   Hop A — reach the latest DOCUMENTED API. Every change whose grounding is a
-#           release-note / migration-guide `url`. These are public and dated.
+#   Hop A — reach the latest API on the SAME implementation: every change EXCEPT
+#           `server-to-client` and the two changes that need it first
+#           (`noiselearner-to-v3`, `noiselearner-post-selection`). Most hop-A changes
+#           ground in a LOCAL guide; a few have a `url`. Hop A is defined by what it
+#           migrates, not by how it is grounded.
 #   Hop B — adopt the CLIENT-SIDE (Executor-backed) primitives. Fully released in
 #           qiskit-ibm-runtime 0.50.0, which also DEPRECATES the server-side
 #           SamplerV2/EstimatorV2 in favor of them, AND published as its own
 #           migration guide — so hop B is now `url`-grounded like any hop-A change.
 #           In 0.52.0 the top-level `Sampler`/`Estimator` (and `V2` aliases) were
 #           repointed to the client-side classes; see the `server-to-client` entry.
-#           The distinction between the hops is now only WHAT they migrate to, not
-#           how well documented they are.
+#           The two hops differ only in WHAT they migrate to, not in how they are
+#           grounded.
 # ─────────────────────────────────────────────────────────────────────────────
 #
 # GROUNDING SOURCE — each change grounds in EXACTLY ONE of `url` or `guide`:
@@ -44,8 +47,10 @@
 #   domain:           grouping label for the report — one of:
 #                       primitives | account-channel | execution | programs |
 #                       jobs-results | misc-deprecations
-#                     `primitives` is the bulk; the non-primitive domains are now
-#                     authored too (grounded in migrate-non-primitive-apis.md). The
+#                     `primitives` is the bulk (grounded in the V1 / older-V2 guides,
+#                     the published server-to-client guide, and
+#                     migrate-after-client-side-primitives.md); the non-primitive
+#                     domains are grounded in migrate-non-primitive-apis.md. The
 #                     `placeholder` status (see below) stays available for future
 #                     additions that are routed before their actions are written.
 #   guide:            LOCAL grounding guide, for a change whose guide is not
@@ -60,9 +65,9 @@
 #                     included. Prefer the `.md` form of a docs URL: it serves raw
 #                     markdown, so it needs no HTML-to-text guessing.
 #   companion_guide:  (optional) a SECOND grounding guide (skill-directory-relative,
-#                     like `guide`) whose changes this change also inherits (used when a primitive change's
-#                     client-side DESTINATION is documented in the shared
-#                     server-to-client guide).
+#                     like `guide`) whose checklist this change also inherits — e.g. the
+#                     V1 primitives guide for changes whose rewrite lands on a primitive
+#                     call, or the older-V2 options guide for `server-to-client`.
 #   companion_url:    (optional) the same thing as a published URL. `companion_url`
 #                     is to `companion_guide` what `url` is to `guide`, including
 #                     being mutually exclusive with it.
@@ -90,8 +95,9 @@
 #                     sorts below `server-to-client` (6), so anything hop A
 #                     introduces (e.g. a `backend.run()` rewritten into a
 #                     primitive call) still gets moved to the client side. Only
-#                     changes that REQUIRE the client-side primitives (the
-#                     `noiselearner-*` entries) may come after it.
+#                     changes that REQUIRE the client-side primitives
+#                     (`noiselearner-to-v3`, `noiselearner-post-selection`) may come
+#                     after it. (`noiselearner-result-accessors` is hop A, at 5.7.)
 #   detect_primary:   DECISIVE literal grep substrings (usually an import source
 #                     or a symbol that appears in no modern code). A match here
 #                     assigns the change. Phase 2 calls this a "trigger".
@@ -114,8 +120,10 @@
 
 target_rule: >
   The target is the LATEST qiskit-ibm-runtime release, reached in two layers.
-  HOP A (documented): apply every change whose grounding is a release-note or
-  migration-guide `url`, bringing the code up to the current public API. HOP B
+  HOP A: apply every change except `server-to-client` and the two changes that
+  depend on it (`noiselearner-to-v3`, `noiselearner-post-selection`), bringing the
+  code up to the current public API — whatever each change is grounded in (most
+  use a local `guide`, a few a `url`). HOP B
   (client-side primitives): the eventual destination is the client-side
   (Executor-backed) `Sampler`/`Estimator` in qiskit_ibm_runtime.executor_sampler
   / executor_estimator (each module also exports a `SamplerV2`/`EstimatorV2`
@@ -220,7 +228,7 @@ changes:
     code_evidence: code
     applies_from: "0.21.0"   # SOURCE window: the V2 primitives (SamplerV2/EstimatorV2) were introduced in 0.21.0; V2 code written from then until 0.52.0 targeted the server-side classes. Older (V1-era) code reaches hop B through `v1-to-v2` instead
     applies_to: "0.52.0"     # from 0.52.0 the top-level names are client-side. (The TARGET must be >= 0.50.0 — that gate is `min_runtime_version`, not this window.)
-    order: 6                 # every hop-A change sorts below this; only the noiselearner-* changes (which REQUIRE client-side) come after
+    order: 6                 # every hop-A change sorts below this; only noiselearner-to-v3 and noiselearner-post-selection (which REQUIRE client-side) come after
     # WHAT EACH IMPORT RESOLVES TO (checked against the 0.50.0 / 0.51.0 / 0.52.0 wheels,
     # and by running 0.52.1):
     #   executor_sampler.Sampler, and its alias executor_sampler.SamplerV2 -> client-side (0.50.0+)
@@ -249,7 +257,7 @@ changes:
       - "job.primitive_id"
       - "job.inputs"
       - "asdict("                    # asdict() on an options_models class: deprecated 0.49.0, REMOVED 0.52.0 (TypeError) -> options.model_dump()
-      - "shots_per_randomization"
+      - "shots_per_randomization"    # ONLY the measure_noise_learning one is affected — twirling.shots_per_randomization is still valid; see note (2.1)
     already_migrated:
       - "qiskit_ibm_runtime.executor_sampler"
       - "qiskit_ibm_runtime.executor_estimator"
@@ -286,7 +294,7 @@ changes:
     # automatically and what is flagged, from what each table row actually asks for.
     note: >
       Interfaces and options are largely unchanged: most edits are the import rewrites above
-      plus the guide's two "Incompatible changes" tables. Two traps the guides do not flag:
+      plus the guide's two "Incompatible changes" tables. Traps to watch:
       (1) What the top-level import gives you depends on the INSTALLED version. On a 0.50.x /
       0.51.x target, top-level `Sampler`/`SamplerV2`/`Estimator`/`EstimatorV2` are still the
       deprecated SERVER-SIDE classes, so the `executor_*` rewrites above are REQUIRED; do not
@@ -302,8 +310,10 @@ changes:
       but different import paths. DO NOT assume they are equivalent just because they have the
       same names. Server-side primitive options live in `qiskit_ibm_runtime.options`, whereas
       client-side in `qiskit_ibm_runtime.options_models` (also top-level from 0.52.0). For example:
-      (2.1) `shots_per_randomization` differs on the two paths: on the SERVER-SIDE
-      `options.MeasureNoiseLearningOptions` the INT form was deprecated in 0.48.0 and REJECTED
+      (2.1) `resilience.measure_noise_learning.shots_per_randomization`
+      (`MeasureNoiseLearningOptions`) differs on the two paths. This is NOT
+      `twirling.shots_per_randomization`, which still exists on the client-side primitives and
+      must be left alone. On the SERVER-SIDE `options.MeasureNoiseLearningOptions` the INT form was deprecated in 0.48.0 and REJECTED
       from 0.52.0 (`ValidationError`), and from 0.52.0 setting the field at all (even "auto") is
       deprecated; the CLIENT-SIDE `options_models` one REMOVES the field entirely. So "use auto"
       is never the client-side action; use the guide's Estimator table row instead.
@@ -312,6 +322,11 @@ changes:
       the CLIENT-SIDE one (`options_models.EnvironmentOptions`) does. However, that field is
       deprecated and raises a `DeprecationWarning`. Always use the top level option
       (`options.max_execution_time`) instead.
+      (3) The guide's "Update the imports" section and its code comments are split by version
+      (v0.50.x/v0.51.x vs v0.52.0 and later). Follow the branch for the TARGET version, as in
+      trap (1); do not copy a snippet's import without checking which branch it is for.
+      `qiskit_ibm_runtime.server_side.Estimator`/`Sampler` are the same classes as
+      `server_side.EstimatorV2`/`SamplerV2`.
       Apply `companion_guide` (older V2 option forms) BEFORE the client-side edits: the
       client-side constructor rejects those forms, so a flat options dict still fails at
       construction after the imports are rewritten.
@@ -327,7 +342,7 @@ changes:
     status: active
     code_evidence: code
     applies_from: null
-    applies_to: null         # `NoiseLearner` is DEPRECATED (0.51.0) but NOT removed (still present on 0.52.1) — trigger-driven, not version-gated
+    applies_to: null         # `NoiseLearner` is DEPRECATED (0.51.0) but NOT removed (still present on 0.52.1) — trigger-driven, not version-gated; acted on only with hop B
     order: 6.1               # AFTER server-to-client (6): V3 only works once the code is on Executor / client-side Estimator
     # `NoiseLearnerV3` is not a primitive, but this change is COUPLED to the hop-B primitives
     # change in both directions (see note), which is why it sits immediately after it.
@@ -335,8 +350,12 @@ changes:
     # does NOT match "NoiseLearnerV3Options", so both are decisive; "import NoiseLearner" IS a
     # prefix of "import NoiseLearnerV3", so it is only corroborating.
     # DESTINATION is the top-level `qiskit_ibm_runtime.NoiseLearnerV3` (module
-    # `noise_learner_v3`). 0.52.0 also added `qiskit_ibm_runtime.executor_noise_learner.NoiseLearnerV3`,
-    # a client-side implementation that is still EXPERIMENTAL: the top-level class remains the
+    # `noise_learner_v3`). TERMINOLOGY TRAP: the published guide and the 0.52.0 release notes call
+    # this top-level class the "server-side" (release notes: "legacy, server-side") NoiseLearnerV3,
+    # because its learning runs as a server-side program. That is about where the learning runs,
+    # not which Estimator it pairs with: it is the learner whose noise model the CLIENT-SIDE
+    # Estimator consumes, and it is the recommended class. 0.52.0 also added the "client-side"
+    # `qiskit_ibm_runtime.executor_noise_learner.NoiseLearnerV3`, which is still EXPERIMENTAL: the top-level class remains the
     # recommended one, so this skill has NO migration action toward the executor one. Do not add
     # an import_rewrite to it, and do not treat the top-level class as something to move off.
     detect_primary:
@@ -372,9 +391,16 @@ changes:
       and results become `NoiseLearnerV3Results` / `PauliLindbladMap` instead of
       `NoiseLearnerResult` / `LayerError`. Boundaries: `.generators`/`.rates` -> `.error` on OLD
       results is `noiselearner-result-accessors`; the `post_selection` rename is
-      `noiselearner-post-selection`. `NoiseLearner` is deprecated as of 0.51.0. The destination is
+      `noiselearner-post-selection`. `NoiseLearner` is deprecated as of 0.51.0, but that is NOT a
+      reason to migrate it on its own: it is the only learner the server-side Estimator accepts,
+      so it is deprecated together with the server-side primitives and goes with hop B. Do not
+      report it as a standalone deprecation finding while the code stays server-side. The destination is
       the top-level `NoiseLearnerV3`: do NOT rewrite to, or recommend, the experimental
       `executor_noise_learner.NoiseLearnerV3`, and leave any existing use of it unchanged.
+      On a >= 0.52.0 target, code that imports the top-level `Estimator` alongside
+      `NoiseLearner` breaks even without edits, because that `Estimator` is now client-side.
+      The guide's "legacy server-side Estimator" example is version-split: on >= 0.52.0 that
+      class is `qiskit_ibm_runtime.server_side.Estimator`.
 
   # ─────── PRIMITIVES, after the client-side move (grounded in a local guide) ───────
   #
@@ -453,9 +479,7 @@ changes:
       Apply the "`QuantumProgram` building blocks moved to samplomatic" section of the guide.
       Deprecated, not removed: report it as recommended rather than required. When a rewritten
       line also imports `QuantumProgram`, `QuantumProgramResult`, or `QuantumProgramItemResult`,
-      split it — those stay on `qiskit_ibm_runtime`. The published server-to-client guide still
-      shows `from qiskit_ibm_runtime.visualization import draw_chunk_timings`; that form is the
-      deprecated one.
+      split it — those stay on `qiskit_ibm_runtime`.
 
   # ─────────────────── NON-PRIMITIVE DOMAINS (authored) ──────────────────────
   #
@@ -600,11 +624,11 @@ changes:
       - from: "from qiskit_ibm_runtime.fake_provider import FakeProvider"   # V1 provider
         to:   "from qiskit_ibm_runtime.fake_provider import FakeProviderForBackendV2"
       # Individual V1 fake classes map to their V2 twins (FakeManila -> FakeManilaV2, ...)
-      # per the guide's section 2 — a name-by-name swap, not a single line rewrite.
+      # per row 2 of the guide section's table — a name-by-name swap, not a single line rewrite.
     note: >
       Apply the "Fake V1 backends and `FakeProvider`" section of the guide. Fake V1 backends
-      were removed (0.31.0 -> 0.33.0). code_evidence is `environment`: rely on the
-      version window and confirm a SPECIFIC V1 fake class or the V1 `FakeProvider`
+      were removed (0.31.0 -> 0.33.0). code_evidence is `environment`: include it from the
+      version window or a confirmed `detect_secondary` hit (SKILL.md Phase 2), and confirm a SPECIFIC V1 fake class or the V1 `FakeProvider`
       rather than a bare fake_provider import (the V2 fake_provider is still valid).
       A fake V1 `backend.run()` call feeds into `backend-run-removed` / the primitives
       (companion_guide): run the fake V2 backend via the client-side
@@ -852,8 +876,8 @@ changes:
       even when a backend is passed as `mode=`, and raises `ValueError` ("The backend passed
       in to the primitive is different from the session backend...") when that backend is not
       the session's; passing the session's OWN backend still works but logs a warning.
-      Detection is correlation-based (see the comment above): rely on the version window and
-      READ each `with Session(...)` / `with Batch(...)` block rather than expecting a
+      Detection is correlation-based (see the comment above): include it from the version window
+      or a confirmed `detect_secondary` hit, and READ each `with Session(...)` / `with Batch(...)` block rather than expecting a
       decisive grep hit. Report it as a BEHAVIOR change, not only an error: pre-0.34.0 code
       with a mismatched backend was silently running outside the session it appears to be in,
       so the fix is a decision about which the author meant — `mode=session` (or omitting
@@ -881,7 +905,8 @@ changes:
       class was deprecated in 0.38.0 and REMOVED in 0.42.0 — all primitives return
       `RuntimeJobV2`, whose `status()` returns a STRING (e.g. "DONE"/"RUNNING") rather
       than qiskit's `JobStatus` enum, so any `job.status() is JobStatus.X` comparison must
-      become a string comparison (the client-side guide's "Job status" section shows this).
+      become a string comparison (the "Job status" section of the V1 primitives guide, this
+      entry's companion_guide, shows this).
       Separately, `RuntimeJob.program_id` was renamed to `primitive_id` (deprecated
       0.24.0, removed 0.30.0) — a mechanical rename. NOTE the `primitive_id` VALUE itself
       also changed on the client-side hop (client-side jobs report `executor`; server-side
@@ -980,13 +1005,13 @@ changes:
     guide: migrate-non-primitive-apis.md   # section: "Noise learning: `post_selection` -> `bit_flip_checks.post_circuit`"
     status: active
     code_evidence: code
-    applies_from: "0.46.0"   # NoiseLearnerV3 and its post_selection option first shipped in 0.46.0 (checked against the wheels)
+    applies_from: "0.46.0"   # NoiseLearnerV3 + post_selection are in the 0.46.0 wheel, though the release notes and the published guide date NoiseLearnerV3 to 0.47.0; the earlier bound is the safe one
     applies_to: "0.51.0"     # deprecated 0.49.0, REMOVED 0.51.0
-    order: 6.2               # AFTER noiselearner-to-v3 (6.1): a client-side-only NoiseLearnerV3 option
+    order: 6.2               # AFTER noiselearner-to-v3 (6.1): an option that exists only on NoiseLearnerV3
     # `NoiseLearnerV3` is NOT a primitive, so this option rename is a non-primitive change even
     # though it surfaces alongside the client-side (hop-B) primitives migration. `post_selection`
-    # is the decisive token: it exists ONLY on the client-side `NoiseLearnerV3Options`
-    # (options_models), not on the server-side `options.NoiseLearnerOptions`.
+    # is the decisive token: it exists ONLY on `NoiseLearnerV3Options` (options_models), not on
+    # `NoiseLearnerOptions` (qiskit_ibm_runtime.options, used by the old `NoiseLearner`).
     detect_primary:
       - "post_selection"             # NoiseLearnerV3Options.post_selection -> bit_flip_checks.post_circuit
     detect_secondary:
@@ -998,8 +1023,8 @@ changes:
       `bit_flip_checks.post_circuit` and REMOVED in 0.51.0: setting it now raises a
       `ValidationError`. The two subtrees are structurally identical
       (`enable`/`x_pulse_type`/`strategy`), so it is a mechanical, field-for-field path rewrite
-      (`options.post_selection.enable` -> `options.bit_flip_checks.post_circuit.enable`). It is a
-      client-side-only option (options_models). The 0.49.0 and 0.51.0 release notes record only
+      (`options.post_selection.enable` -> `options.bit_flip_checks.post_circuit.enable`). It exists
+      only on `NoiseLearnerV3Options` (options_models). The 0.49.0 and 0.51.0 release notes record only
       the deprecation and removal, not the destination path, so the mapping is guide-grounded
       (no `url`).
 
@@ -1071,7 +1096,7 @@ changes:
       the removal of the pulse API surface (`backend.defaults()`, `PulseBackendConfiguration`,
       channel accessors) is `pulse-surface-removed`.
 
-  # ─────────── Added for releases 0.50.0 -> 0.52.1 (checked against 0.52.1) ───────────
+  # ─────────── NON-PRIMITIVE, continued: transpiler passes (checked against 0.52.1) ───────────
 
   - id: scheduling-durations-removed
     title: "Dynamic-circuit scheduling passes: DynamicCircuitInstructionDurations and durations= removed -> target="

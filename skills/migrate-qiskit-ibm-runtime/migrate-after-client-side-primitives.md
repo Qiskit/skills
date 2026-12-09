@@ -6,7 +6,9 @@ inputs that you will still hit after your code is on the client-side (Executor-b
 and `Estimator`. Some were deprecated before the client-side primitives shipped in 0.50.0, but they
 only break, or are only worth acting on, on releases that come after it.
 
-Reach this guide **after** the primitive migration itself:
+You will usually meet these alongside or after the primitive migration, but they do not depend on
+it: each is an import-path change you can make on either implementation. The primitive migration
+itself is covered by:
 
 - [Migrate from the V1 primitives to client-side Sampler and Estimator](migrate-v1-to-client-side-primitives.md)
   — if your code still uses `quasi_dists`, `.values`, or the parallel-list `run()`.
@@ -48,7 +50,7 @@ importing the old paths raises `ModuleNotFoundError`.
 | 1 | `from qiskit_ibm_runtime.utils.estimator_pub_result import EstimatorPubResult` | Import it from `qiskit_ibm_runtime.results`. |
 | 2 | `from qiskit_ibm_runtime.utils.json import RuntimeEncoder, RuntimeDecoder` | Import them from `qiskit_ibm_runtime.json`, or from the top level: `from qiskit_ibm_runtime import RuntimeEncoder, RuntimeDecoder`. These two classes are the module's only public names. Anything else imported from `utils.json` was private and has no supported replacement. |
 
-All three are import-path changes only; the classes behave the same.
+Both are import-path changes only; the classes behave the same.
 
 References:
 

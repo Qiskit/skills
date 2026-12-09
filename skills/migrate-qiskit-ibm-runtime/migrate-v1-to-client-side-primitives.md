@@ -130,6 +130,8 @@ What the **top-level** names resolve to depends on the installed version:
 
 | `qiskit-ibm-runtime` | `from qiskit_ibm_runtime import Sampler` (and `SamplerV2`; likewise `Estimator` / `EstimatorV2`) | Where the server-side classes live |
 | -------------------- | ------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| Before 0.21.0 | `Sampler` is the **V1** primitive; there is no `SamplerV2`. | Top level |
+| 0.21.0 – 0.27.x | `Sampler` is still **V1**; `SamplerV2` is the separate server-side V2 class. | Top level |
 | 0.28.0 – 0.49.x | Server-side V2. `Sampler` and `SamplerV2` are the same class; V1 is gone. | Top level |
 | 0.50.0 – 0.51.x | Still **server-side** V2, now deprecated. Use the explicit imports above. | Top level |
 | 0.52.0 and later | **Client-side**, the same class as `executor_sampler.Sampler`. `SamplerOptions` / `EstimatorOptions` at the top level are the client-side options classes too. | `qiskit_ibm_runtime.server_side` |
@@ -149,7 +151,7 @@ or `Batch`:
 estimator = Estimator(backend=backend, options=options)
 # inside a session:  estimator = Estimator(session=session, options=options)
 
-# Client-side V2
+# Client-side V2 (`options` is now an EstimatorOptions object or a nested dict — see Options below)
 estimator = Estimator(mode=backend, options=options)
 # inside a batch/session:  estimator = Estimator(mode=batch)
 ```
@@ -183,8 +185,8 @@ circuit plus the data broadcast onto it, and each PUB produces one result.
   `parameter_values` and `precision` are optional.
 
 Every PUB in one `run()` call must use the **same** `shots` (Sampler) or `precision` (Estimator).
-This holds on the client-side primitives, and on the server-side V2 primitives too from 0.52.0,
-where mixed values raise a `ValueError`. If your PUBs need different values, split them into one
+This holds on the client-side primitives, and on the server-side V2 primitives too from 0.52.0.
+Both raise a `ValueError` for mixed values (on the client side, its subclass `IBMInputValueError`). If your PUBs need different values, split them into one
 job per value (see [Client-side destination changes](#client-side-destination-changes)).
 
 If you previously specified multiple copies of the same circuit, or the same `circuit_indices` (in
@@ -352,7 +354,7 @@ Each `PubResult` possess both a `data` and a `metadata` attribute. The `data` at
 
   ```python
   # This returns the histogram of measurements from
-  # the classical resigter "meas" for the first PUB
+  # the classical register "meas" for the first PUB
   counts = job.result()[0].data.meas.get_counts()
   ```
 
@@ -444,6 +446,7 @@ print(job.result()[0].data.meas.get_counts())
 import numpy as np
 from qiskit.circuit.library import IQP
 from qiskit.quantum_info import random_hermitian
+from qiskit.transpiler.preset_passmanagers import generate_preset_pass_manager
 from qiskit_ibm_runtime import QiskitRuntimeService
 from qiskit_ibm_runtime.executor_sampler import Sampler
 
@@ -547,7 +550,6 @@ print(pub_result.data.stds)
 ```python
 from qiskit.circuit import QuantumCircuit
 from qiskit.quantum_info import SparsePauliOp
-from qiskit.quantum_info import PauliLindbladMap
 from qiskit.transpiler import generate_preset_pass_manager
 
 from qiskit_ibm_runtime import NoiseLearnerV3, QiskitRuntimeService
@@ -613,8 +615,8 @@ interface using the sections above, work through that guide's two incompatible-c
   `pea_mitigation` (including the V1 `resilience_level = 3` → PEC case above), you must learn the
   noise model explicitly with `NoiseLearnerV3` and assign
   `options.resilience.layer_noise_model`. TREX measurement-noise learning still works as before.
-- `MeasureNoiseLearningOptions.shots_per_randomization` and the `seed_estimator` option have been
-  removed.
+- `resilience.measure_noise_learning.shots_per_randomization` and the `seed_estimator` option have
+  been removed. This does not affect `twirling.shots_per_randomization`, which is still valid.
 - Mixed shot values (Sampler) or precision values (Estimator) in a single job are no longer
   supported — split into one job per value, optionally under a `Batch`.
 
@@ -624,6 +626,8 @@ interface using the sections above, work through that guide's two incompatible-c
   client-side changes apply here too
 - [Migrate older SamplerV2 and EstimatorV2 option forms](migrate-older-v2-primitives.md) — older
   V2 option forms that the client-side constructor rejects
+- [Keep client-side primitive and Executor code current](migrate-after-client-side-primitives.md) —
+  primitive-side removals and moves you may still hit once on the client-side primitives
 - [Directed execution model][dem]
 - [Primitive inputs and outputs (PUBs)](https://quantum.cloud.ibm.com/docs/guides/primitive-input-output#pubs)
 - [Estimator inputs and outputs](https://quantum.cloud.ibm.com/docs/guides/estimator-input-output) / [Specify Estimator options](https://quantum.cloud.ibm.com/docs/guides/estimator-options)
