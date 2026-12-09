@@ -19,8 +19,8 @@ requires_noise_learning: false
 requires_hardware: true
 
 resilience_level_activation: null
-api_class: "qiskit_ibm_runtime.options.DynamicalDecouplingOptions"
-api_guide: "https://quantum.cloud.ibm.com/docs/en/api/qiskit-ibm-runtime/options-dynamical-decoupling-options.md"
+api_class: "qiskit_ibm_runtime.options_models.DynamicalDecouplingOptions"
+api_guide: "https://quantum.cloud.ibm.com/docs/en/api/qiskit-ibm-runtime/options-models-dynamical-decoupling-options.md"
 
 use_when:
   - "Circuit contains idle periods where one or more qubits have no active operations"
@@ -36,8 +36,8 @@ avoid_when:
   - "Simulator-only workflow without pulse-level noise modeling (no effect)"
 
 prerequisites:
-  - "EstimatorV2, SamplerV2 or Executor primitive"
-  - "For a dynamic circuit with conditional operations, the DD sequence is inserted manually, preferably with stretch: the SamplerV2 dynamical_decoupling option does not support such circuits, and Qiskit's PadDynamicalDecoupling pass fails on them (no duration for if_else)"
+  - "Estimator, Sampler (server- or client-side) or Executor primitive"
+  - "For a dynamic circuit with conditional operations, the DD sequence is inserted manually, preferably with stretch: the Sampler's dynamical_decoupling option rejects such circuits (IBMInputValueError on the client-side Sampler), and Qiskit's PadDynamicalDecoupling pass fails on them (no duration for if_else). The client-side Estimator can't run such circuits at all (SKILL.md Step 4a)"
   - "Hardware backend"
   - "ISA circuit (transpiled to the target backend)"
 
@@ -55,7 +55,7 @@ compatible_with:
 notes_composability: >
   Dynamical decoupling operates at the pulse schedule level before execution
   and is orthogonal to all expectation-value mitigation techniques. It is
-  compatible with fractional gates, unlike gate twirling. Combine freely
+  compatible with fractional gates on every primitive. Combine freely
   with TREX, ZNE, and PEC for Estimator workloads, or with Pauli twirling for Sampler.
 
 references:
@@ -65,14 +65,11 @@ related_docs:
   - title: "Error mitigation and suppression techniques: Dynamical decoupling"
     url: "https://quantum.cloud.ibm.com/docs/en/guides/error-mitigation-and-suppression-techniques.md#dynamical-decoupling"
     type: guide
-  - title: "Overview of noise management techniques"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/error-mitigation-overview.md"
-    type: guide
   - title: "Configure noise management with Estimator"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/estimator-noise-management.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/estimator-noise-management.md"
     type: guide
   - title: "Configure noise management with Sampler"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/sampler-noise-management.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/sampler-noise-management.md"
     type: guide
   - title: "Combine error mitigation options with the Estimator primitive"
     url: "https://quantum.cloud.ibm.com/docs/en/tutorials/combine-error-mitigation-techniques.md"
@@ -81,16 +78,16 @@ related_docs:
     url: "https://quantum.cloud.ibm.com/docs/en/api/qiskit-ibm-runtime/options-dynamical-decoupling-options.md"
     type: api-reference
   - title: "Specify Sampler options"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/sampler-options.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/sampler-options.md"
     type: guide
   - title: "Specify Estimator options"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/estimator-options.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/estimator-options.md"
     type: guide
   - title: "Create a pass manager for dynamical decoupling"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/dynamical-decoupling-pass-manager.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/qiskit/dynamical-decoupling-pass-manager.md"
     type: guide
   - title: "Deferred timing resolution using stretch"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/stretch.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/qiskit/stretch.md"
     type: guide
 ---
 
@@ -137,7 +134,7 @@ Sequence type options (checked against 0.50.0, both client-side and server-side 
 
 ### With the Executor
 
-The Executor has no DD option. Add DD with Qiskit's scheduling passes, as in the [DD pass manager guide](https://quantum.cloud.ibm.com/docs/en/guides/dynamical-decoupling-pass-manager.md). Checked against qiskit 2.4.0, samplomatic 0.21.0 and qiskit-mitigation 0.1.1.
+The Executor has no DD option. Add DD with Qiskit's scheduling passes, as in the [DD pass manager guide](https://quantum.cloud.ibm.com/docs/en/qiskit/dynamical-decoupling-pass-manager.md). Checked against qiskit 2.4.0, samplomatic 0.21.0 and qiskit-mitigation 0.1.1.
 
 **Apply DD after twirling.** The twirling gates change each qubit's timing, so DD must be scheduled on the circuit that already contains them: with samplomatic, the template circuit from `samplomatic.build`; with `qiskit-mitigation`, each program item's circuit after `prepare`. Padding the ISA circuit before boxing schedules DD against timing that twirling then changes.
 
@@ -165,7 +162,7 @@ for item in program.items:
 
 The padded template keeps samplomatic's barriers and parameters, so the samplex still binds; with noise off, its output distribution matches the unpadded template within shot noise. For a sequence with gates that are not in the target (for example `Y` in XY4), add their durations to the target and run `BasisTranslator` afterwards, as in the guide.
 
-**Dynamic circuits.** `PadDynamicalDecoupling` fails on a circuit with conditional operations (`TranspilerError: Duration of if_else on qubits [...] is not found` on qiskit 2.4.0), and so does any automatic DD. Insert the sequence by hand instead, preferably with `stretch`: its duration is resolved at compile time, after the conditional block's duration is known. Two barriers bound the region the stretch fills. From the [stretch guide](https://quantum.cloud.ibm.com/docs/en/guides/stretch.md), an XX sequence on `q1` while `q0` runs a conditional block:
+**Dynamic circuits.** `PadDynamicalDecoupling` fails on a circuit with conditional operations (`TranspilerError: Duration of if_else on qubits [...] is not found` on qiskit 2.4.0), and so does any automatic DD. Insert the sequence by hand instead, preferably with `stretch`: its duration is resolved at compile time, after the conditional block's duration is known. Two barriers bound the region the stretch fills. From the [stretch guide](https://quantum.cloud.ibm.com/docs/en/qiskit/stretch.md), an XX sequence on `q1` while `q0` runs a conditional block:
 
 ```python
 from qiskit.circuit.classical import expr
@@ -187,7 +184,7 @@ circuit.delay(s, q1)
 circuit.barrier()
 ```
 
-samplomatic twirling does not support dynamic circuits (its boxing pass manager rejects `if_else`, and `samplomatic.build` cannot propagate through it), so a dynamic circuit on the Executor gets stretch-based DD without samplomatic twirling. On a circuit samplomatic can twirl, stretch-based DD goes on the template circuit from `samplomatic.build`, after twirling: the padded template keeps its parameters and the `QuantumProgram` builds. Local simulators cannot run stretch delays (the local Executor and `AerSimulator` both reject them), so a stretch-padded program only runs on hardware.
+samplomatic twirling does not support dynamic circuits (its boxing pass manager rejects `if_else`, and `samplomatic.build` cannot propagate through it), so a dynamic circuit on the Executor gets stretch-based DD without samplomatic twirling. On a circuit samplomatic can twirl, stretch-based DD goes on the template circuit from `samplomatic.build`, after twirling: the padded template keeps its parameters and the `QuantumProgram` builds. Local simulators cannot run stretch delays: the local Executor, `AerSimulator`, and the client-side Estimator and Sampler in local mode all reject them (checked on qiskit-ibm-runtime 0.52.1). So a stretch-padded circuit or program only runs on hardware, and no local method can verify it.
 
 Stretch support on IBM Quantum hardware is experimental, with constraints listed in the guide: at most one stretch per qubit set in a barrier region, a stretch used in only one barrier region, and expressions of the form `X*stretch + Y`.
 
@@ -247,6 +244,6 @@ Report the idle *fraction* (is there room for DD at all — this tests the "very
 
 ## Composability
 
-DD is orthogonal to all expectation-value mitigation techniques (TREX, ZNE, PEC) and can be combined freely with any of them. It is also compatible with Pauli twirling on the Estimator, Sampler and Executor, and with fractional gates, which gate twirling, PEA and PEC are not. When DD is applied by hand, as on the Executor, apply it after twirling (see Configuration).
+DD is orthogonal to all expectation-value mitigation techniques (TREX, ZNE, PEC) and can be combined freely with any of them. It is also compatible with Pauli twirling on the Estimator, Sampler and Executor, and with fractional gates on every primitive (gate twirling, PEA and PEC support fractional gates only on some primitives; see their pages). When DD is applied by hand, as on the Executor, apply it after twirling (see Configuration).
 
-Automatic DD does not support dynamic circuits with conditional operations: neither the Sampler's `dynamical_decoupling` option nor Qiskit's `PadDynamicalDecoupling` pass handles them. Insert the DD sequence manually instead, preferably with `stretch`, since the duration of the classical feed-forward is unknown in advance (see Configuration). Through the Estimator or Sampler options, gate twirling is incompatible with stretches. On the Executor, samplomatic twirling does not support dynamic circuits at all; on circuits it can twirl, add stretch-based DD to the template circuit after twirling, as for any DD.
+Automatic DD does not support dynamic circuits with conditional operations: neither the Sampler's `dynamical_decoupling` option nor Qiskit's `PadDynamicalDecoupling` pass handles them, and the client-side Estimator rejects such circuits whatever its options. Insert the DD sequence manually instead, preferably with `stretch`, since the duration of the classical feed-forward is unknown in advance (see Configuration). Through the Estimator or Sampler options, gate twirling is incompatible with stretches. On the Executor, samplomatic twirling does not support dynamic circuits at all; on circuits it can twirl, add stretch-based DD to the template circuit after twirling, as for any DD.

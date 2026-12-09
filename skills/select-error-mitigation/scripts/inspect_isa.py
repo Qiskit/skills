@@ -30,7 +30,7 @@ from qiskit.converters import circuit_to_dag
 from qiskit.transpiler import PassManager, generate_preset_pass_manager
 from qiskit.transpiler.passes import ALAPScheduleAnalysis, PadDelay, RemoveBarriers
 
-from verify_c2 import fake_backend, load_json, save_json
+from verify_c2 import fake_backend, load_json, no_signal, save_json
 
 FRACTIONAL = {"rx", "rzz"}
 SUB_JOB_OVERHEAD = 2.0  # seconds per sub-job (guides/estimate-job-run-time)
@@ -80,9 +80,9 @@ def report_qpu_time(isa_circuit, observable, backend, shots, rep_delay, num_laye
     print(f"    no mitigation / TREX / twirling: ~{math.ceil(SUB_JOB_OVERHEAD + run)} s")
     print(f"    ZNE gate folding (1, 3, 5): ~{math.ceil(SUB_JOB_OVERHEAD + zne)} s")
     print(f"    ZNE PEA (1, 1.5, 2): ~{math.ceil(SUB_JOB_OVERHEAD + zne)} s "
-          f"+ {learning / 60:.0f} min noise learning (once per unique-layer set)")
+          f"+ at least {learning / 60:.0f} min noise learning (once per unique-layer set)")
     print(f"    PEC: ~{math.ceil(run)} s x gamma^2 (up to max_overhead, default 100: "
-          f"~{math.ceil(SUB_JOB_OVERHEAD + 100 * run)} s) + {learning / 60:.0f} min noise learning")
+          f"~{math.ceil(SUB_JOB_OVERHEAD + 100 * run)} s) + at least {learning / 60:.0f} min noise learning")
 
 
 def interior_idle_windows(isa_circuit, target):
@@ -143,7 +143,8 @@ def inspect(isa_circuit, observable, backend, param_value: float, run_neat: bool
     num_layers = count_unique_2q_layers(isa_circuit)
     print(f"  two-qubit gates: {sum(per_qubit.values()) // 2}, depth {depth_2q}, "
           f"max per qubit {bound}, unique layers {num_layers} "
-          f"(~{num_layers} min of PEA/PEC noise learning)")
+          f"(at least ~{num_layers} min of PEA/PEC noise learning; the count ignores "
+          "twirling.strategy, which can add layers; use find_unique_layers on >= 0.50.0)")
     if bound and depth_2q > 2 * bound:
         print(f"  STRUCTURE: two-qubit depth is {depth_2q / bound:.1f}x the per-qubit gate count. "
               "If the terms commute, reorder them (for example by edge coloring) before "
@@ -175,8 +176,7 @@ def inspect(isa_circuit, observable, backend, param_value: float, run_neat: bool
         print(f"  NEAT Clifford stand-in: ideal {np.round(ideal, 3).tolist()}, "
               f"noisy {np.round(noisy, 3).tolist()}")
         # A ratio against an ideal value this close to 0 is dominated by the 0.01 shot noise.
-        scale = float(np.sum(np.abs(observable.coeffs)))
-        if np.all(np.abs(ideal) < 0.1 * scale):
+        if no_signal(ideal, np.sum(np.abs(observable.coeffs))):
             print("  NEAT: ideal value is near 0 on the stand-in, so the surviving fraction is "
                   "not meaningful. Try another --param-value, or add stabilizer observables "
                   "(verification.md, 'Checking a Clifford stand-in').")

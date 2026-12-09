@@ -13,14 +13,14 @@ primitive_executor: true
 output_type: expectation-value
 estimate_bias: reduced-bias
 
-overhead_class: high
+overhead_class: exponential
 overhead_detail: "QPU sampling overhead (γ²) is lower than full PEC for the same circuit. In the IBM tutorial (20-qubit mirrored 1D Ising chain, 10 Trotter steps, ibm_kingston, bounds computed with 8 processes and a 60 s timeout that was deliberately reached), full PEC had γ² ≈ 163 and PEC+SLC ≈ 48 at a 10% residual-bias bound, a ~3.4× reduction; the values depend on the backend's calibration at run time. Errors outside the observable's lightcone are dropped with no added bias, so even bias_tolerance=0 gives a lower γ² than full PEC. Classical preprocessing (forward/backward bound computation) is substantial and scales with circuit size; more processes or a longer timeout give tighter bounds. Noise learning on the QPU (NoiseLearnerV3) is required."
 requires_noise_learning: true
 requires_hardware: true
 
 resilience_level_activation: null
 api_class: "qiskit_addon_slc.bounds.compute_local_scales"
-api_guide: "https://quantum.cloud.ibm.com/docs/en/addons/qiskit-addon-slc"
+api_guide: "https://quantum.cloud.ibm.com/docs/en/tools/qiskit-addon-slc"
 
 use_when:
   - "Full PEC sampling overhead (γ²) is prohibitive for the target circuit but an unbiased or near-unbiased estimate is preferred over ZNE"
@@ -79,28 +79,28 @@ references:
 
 related_docs:
   - title: "Shaded lightcones (SLC) addon"
-    url: "https://quantum.cloud.ibm.com/docs/en/addons/qiskit-addon-slc"
+    url: "https://quantum.cloud.ibm.com/docs/en/tools/qiskit-addon-slc"
     type: guide
   - title: "SLC quickstart"
-    url: "https://quantum.cloud.ibm.com/docs/en/addons/qiskit-addon-slc/guides/quickstart"
+    url: "https://quantum.cloud.ibm.com/docs/en/tools/qiskit-addon-slc/guides/quickstart"
     type: guide
   - title: "Tutorial: Probabilistic error cancellation with shaded lightcones"
     url: "https://quantum.cloud.ibm.com/docs/en/tutorials/pec-with-shaded-lightcones"
     type: tutorial
   - title: "Directed execution model"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/directed-execution-model.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/directed-execution-model.md"
     type: guide
   - title: "Executor quickstart"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/get-started-with-executor.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/get-started-with-executor.md"
     type: guide
   - title: "Noise learning"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/noise-learning.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/noise-learning.md"
     type: guide
   - title: "Samplomatic: qubit ordering convention"
-    url: "https://quantum.cloud.ibm.com/docs/en/addons/samplomatic/guides/samplex-io#qubit-ordering-convention"
+    url: "https://quantum.cloud.ibm.com/docs/en/tools/samplomatic/guides/samplex-io#qubit-ordering-convention"
     type: guide
   - title: "Overview of noise management techniques"
-    url: "https://quantum.cloud.ibm.com/docs/en/guides/error-mitigation-overview.md"
+    url: "https://quantum.cloud.ibm.com/docs/en/guides/error-mitigation-and-suppression-techniques.md"
     type: guide
 ---
 
@@ -299,12 +299,12 @@ expval = executor_expectation_values(
 
 ## Validation
 
-There is no local way to run PEC+SLC: `NoiseLearnerV3` and anti-noise sampling need hardware, and Methods A–C in `verification.md` don't cover Executor workloads. Two classical checks are cheap and run before any QPU time:
+No local method covers PEC+SLC's bounds-plus-PEC pipeline: Method D in `verification.md` runs only `qiskit-mitigation`'s own tasks, and SLC's mitigation depends on noise rates learned on the QPU. The cheap classical checks below are the available validation, and run before any QPU time:
 - Run step 1 and inspect the shaded lightcones with `draw_shaded_lightcone`. Lightcones that cover the whole circuit mean little overhead reduction.
 - After learning, sweep `bias_tolerance` in step 3 and compare `sampling_cost` with the full-PEC cost. That shows whether SLC buys enough over plain PEC before running the expensive execution.
 
 ## Composability
 
-SLC uses the Executor primitive (directed execution model), not EstimatorV2 options. It replaces plain PEC rather than stacking with it: `local_scales` marks each PEC error term as mitigated (`-1`) or ignored (`0`), and the SLC quickstart treats `bias_tolerance=0` as the full-PEC baseline, so running both would invert the same terms twice. No IBM source covers stacking PEC+SLC with gate-folding ZNE, PEA or PNA. All of them correct the same learned gate noise, so the combination would likely over-correct; treat it as untested. The required stack is PEC with gate twirling, which is set in the boxing pass manager (`twirling_strategy`). Two optional additions can be stacked on top, as the tutorial does. One is TREX readout correction in post-processing via `trex_factors`, using the measurement noise learned by the same `NoiseLearnerV3` job. The other is post-selection on non-Markovian error checks ([`postselection-non-markovian`](./postselection-non-markovian.md)), which adds checks to the template circuit and the matching `bit_flip_checks` option in noise learning. The tutorial does not cover dynamical decoupling.
+SLC uses the Executor primitive (directed execution model), not EstimatorV2 options. It replaces plain PEC rather than stacking with it: `local_scales` marks each PEC error term as mitigated (`-1`) or ignored (`0`), and the SLC quickstart treats `bias_tolerance=0` as the full-PEC baseline, so running both would invert the same terms twice. No IBM source covers stacking PEC+SLC with gate-folding ZNE, PEA or PNA. All of them correct the same learned gate noise, so the combination would likely over-correct; treat it as untested. The required stack is PEC with gate twirling, which is set in the boxing pass manager (`twirling_strategy`). Two optional additions can be stacked on top, as the tutorial does. One is TREX readout correction in post-processing via `trex_factors`, using the measurement noise learned by the same `NoiseLearnerV3` job. The other is post-selection on non-Markovian error checks ([`postselection-non-markovian`](./postselection-non-markovian.md)), which adds checks to the template circuit and the matching `bit_flip_checks` option in noise learning. The tutorial does not cover dynamical decoupling; it composes as for any Executor workload, added to the template circuit after twirling (see `dynamical-decoupling.md`, "With the Executor").
 
 For standard PEC without overhead reduction, see [`pec`](./pec.md).

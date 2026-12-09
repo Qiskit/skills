@@ -30,7 +30,9 @@ Configurations (each changes one technique on top of the previous one):
 With --fractional, the gate-twirled configurations use twirling group "local_pauli", the only
 group that twirls fractional RZZ gates (relatively untested; see pauli-twirling.md, "Fractional
 gates"). Leave it off for a circuit whose only fractional gates are RX: the default group twirls
-those.
+those. The ZNE configurations still run with --fractional, but IBM lists gate-folding ZNE as
+incompatible with fractional gates on the client-side Estimator (zne-gate-folding.md), so treat
+their result as a comparison only, not as a supported stack.
 
 The noise model is the fake backend's calibration snapshot with thermal relaxation removed
 (the stabilizer method rejects its Kraus channels). It has no coherent error, so gate
@@ -48,6 +50,26 @@ import numpy as np
 
 CONFIGS = ("rl0", "trex", "trex_twirl", "trex_twirl_active", "zne", "zne_notwirl")
 GATE_TWIRLED = {"trex_twirl", "trex_twirl_active", "zne"}
+# A Clifford stand-in carries no signal when every ideal value is below this fraction of its
+# observable's scale (sum of |coefficients|). Shared with inspect_isa.py.
+NO_SIGNAL_FRACTION = 0.1
+
+
+def observable_scale(pub) -> np.ndarray:
+    """Sum of |coefficients| of each observable in an ``EstimatorPub``, in the observables' shape."""
+    obs = pub.observables
+    scale = np.empty(obs.shape)
+    for idx in np.ndindex(obs.shape):
+        scale[idx] = sum(abs(c) for c in obs[idx].values())
+    return scale
+
+
+def no_signal(ideal, scale) -> bool:
+    """True when every ideal value is below NO_SIGNAL_FRACTION of its observable's scale.
+
+    Such a stand-in measures only shot noise (verification.md, "Checking a Clifford stand-in").
+    """
+    return bool(np.all(np.abs(np.asarray(ideal)) < NO_SIGNAL_FRACTION * np.asarray(scale)))
 
 
 def fake_backend(name: str):
@@ -170,8 +192,8 @@ def main() -> None:
 
     cpubs = load_estimator_pubs(args.pubs)
     ideal = [np.asarray(r.vals) for r in Neat(fake_backend(args.backend)).ideal_sim(cpubs)]
-    if all(np.allclose(v, 0) for v in ideal):
-        print("WARNING: every ideal value is 0; the stand-in measures only shot noise "
+    if all(no_signal(v, observable_scale(p)) for v, p in zip(ideal, cpubs)):
+        print("WARNING: every ideal value is near 0; the stand-in measures only shot noise "
               "(verification.md, 'Checking a Clifford stand-in').")
 
     # Configurations are independent, so run them side by side.

@@ -21,21 +21,46 @@ You are helping a researcher select and configure the right error mitigation str
 
 ---
 
-### Phase 0: Check the installed qiskit-ibm-runtime version
+### Phase 0: Check the installed version and which primitive implementation the workload uses
 
-Run `importlib.metadata.version("qiskit-ibm-runtime")`. Several later steps depend on the result:
+**Installed version.** Run `importlib.metadata.version("qiskit-ibm-runtime")`. Below 0.50.0 only the server-side primitives exist. From 0.50.0 both exist: the client-side primitives, and the deprecated server-side ones.
 
-| | `>= 0.50.0` (client-side primitives) | `< 0.50.0` (server-side primitives only) |
+**Implementation.** Many rules on the capability pages differ between the client-side and the server-side primitives, so determine which one the workload uses. The version alone doesn't say: the same top-level import name gives the server-side class on 0.50.x/0.51.x and the client-side class from 0.52.0. Read the workload's imports:
+
+| Import in the code | Implementation |
+|---|---|
+| `qiskit_ibm_runtime.executor_estimator.Estimator` / `EstimatorV2`, `qiskit_ibm_runtime.executor_sampler.Sampler` / `SamplerV2` | Client-side (`>= 0.50.0`) |
+| Top-level `qiskit_ibm_runtime.Estimator`, `EstimatorV2`, `Sampler`, `SamplerV2` | Server-side below 0.52.0; client-side from 0.52.0 |
+| `qiskit_ibm_runtime.server_side.*` (0.52.0+), or the `qiskit_ibm_runtime.estimator` / `qiskit_ibm_runtime.sampler` modules | Server-side |
+| Options classes: `qiskit_ibm_runtime.options_models.*` / `qiskit_ibm_runtime.options.*` | Client-side / server-side. Top-level `EstimatorOptions`/`SamplerOptions` follow the same switch at 0.52.0 as the primitives |
+
+If the imports are indirect or unclear, construct the primitive the way the code does and check `type(primitive).__module__`: it starts with `qiskit_ibm_runtime.executor_` for the client-side classes, and with `qiskit_ibm_runtime.server_side`, `qiskit_ibm_runtime.estimator` or `qiskit_ibm_runtime.sampler` for the server-side ones. For a workload with no primitive code yet, recommend the client-side primitive on `>= 0.50.0`, imported from `executor_estimator`/`executor_sampler` so the code means the same on every version.
+
+In this skill, "server-side `EstimatorV2`/`SamplerV2`" means the server-side implementation, under whatever name the code imports it. On `>= 0.52.0` the top-level name `qiskit_ibm_runtime.EstimatorV2` is the client-side class.
+
+A workload on the server-side primitives with `>= 0.50.0` installed is on a deprecated path. Make the recommendation for the implementation it uses, and tell the researcher that the server-side primitives are deprecated. The `migrate-qiskit-ibm-runtime` skill moves the code to the client-side primitives. In Open questions, name any technique whose verdict would change after that move (for example fractional-gate twirling).
+
+Several later steps depend on the implementation:
+
+| | Client-side primitives (`>= 0.50.0`) | Server-side primitives (the only ones below 0.50.0) |
 |---|---|---|
-| Primitives | `qiskit_ibm_runtime.executor_estimator.Estimator`, `qiskit_ibm_runtime.executor_sampler.Sampler`; the server-side `EstimatorV2`/`SamplerV2` are deprecated | `qiskit_ibm_runtime.EstimatorV2`, `qiskit_ibm_runtime.SamplerV2` |
-| PEA / PEC noise learning | A separate `NoiseLearnerV3` job, passed in as `resilience.layer_noise_model` | Learned automatically by the service; tuned with `resilience.layer_noise_learning` |
+| PEA / PEC noise learning | A separate `NoiseLearnerV3` job, passed in as `resilience.layer_noise_model`. `NoiseLearner` results are not accepted | Learned automatically by the service (tuned with `resilience.layer_noise_learning`), or in a separate `NoiseLearner` job passed in as `resilience.layer_noise_model`. `NoiseLearnerV3` results are not accepted |
 | Counting unique layers (Phase 1.5) | `estimator.find_unique_layers(pubs)` or the version-neutral count | Version-neutral count only |
+| Local testing mode (Method C) | Applies the mitigation options | Ignores every option except shots |
 
-The capability pages' `## Configuration` code targets `>= 0.50.0`. For an older version, take the syntax from that version's API reference (Phase 3).
+**Noise learner.** Use the one that matches the Estimator implementation (Phase 0), not the installed version. The two are not interchangeable:
+- **Client-side Estimator:** a separate `NoiseLearnerV3` job; pass its `to_pauli_lindblad_maps()` output as `resilience.layer_noise_model`. It does not accept `NoiseLearner` results.
+- **Server-side `EstimatorV2`:** the service learns the noise itself, or a separate `NoiseLearner` job's result is passed as `resilience.layer_noise_model`. It does not accept `NoiseLearnerV3` results. `NoiseLearner` is deprecated from 0.51.0, but it is still the only learner the server-side Estimator accepts, so keep it for as long as the workload stays server-side.
+
+Executor workflows (PEC+SLC, PNA) use `NoiseLearnerV3`, like the client-side Estimator. The `qiskit-mitigation` guides learn with the separate `qiskit-noise-learning` package instead.
+
+The capability pages' `## Configuration` code targets the client-side primitives. For the server-side primitives, take the syntax from the API reference for the installed version (Phase 3).
 
 The Executor primitive (`QuantumProgram` / `Executor`) needs `>= 0.47.0`.
 
-If the installed version is below 0.50.0, tell the researcher at the start and again in Open questions that upgrading to the latest `qiskit-ibm-runtime` gives better verification. Local testing mode then runs the real TREX, gate-folding ZNE and twirling implementations, instead of a hand-written emulation (see Step 4.5b).
+The client-side Estimator and Sampler are built on the Executor: they box the circuit with samplomatic, build a `QuantumProgram` and run it on the Executor. So every samplomatic or Executor restriction on the capability pages (dynamic circuits, fractional `rzz` twirling, noise injection on `rzz`, stretch delays in local mode) also applies to the client-side primitives, even where a page names only the Executor. The reverse doesn't hold. The Executor exposes settings that the client-side options don't, such as `inject_noise_site` and adding passes to the template circuit after twirling, so a workaround that needs one of them works only on the Executor.
+
+If the installed version is below 0.50.0, tell the researcher at the start and again in Open questions that upgrading to the latest `qiskit-ibm-runtime` gives better verification. Local testing mode then runs the real TREX, gate-folding ZNE and twirling implementations, instead of a hand-written emulation (see Step 4.5b). With `>= 0.50.0` and a server-side workload, Method C still runs, but on the client-side implementation, so say that it verifies the client-side equivalent of the workload.
 
 ---
 
@@ -46,8 +71,8 @@ Check `$ARGUMENTS` first. If the researcher has already provided enough context 
 **Required context:**
 
 1. **Primitive** — Which Qiskit Runtime primitive are you using?
-   - `EstimatorV2` — computing expectation values of Pauli observables
-   - `SamplerV2` — computing bitstring distributions / quasi-probability outputs
+   - `Estimator` (client-side, or the server-side `EstimatorV2`) — computing expectation values of Pauli observables
+   - `Sampler` (client-side, or the server-side `SamplerV2`) — computing bitstring distributions / quasi-probability outputs
    - `Executor` — using the directed execution model (Samplomatic + QuantumProgram) for fine-grained control; required for PEC+SLC and PNA. TREX, gate-folding ZNE, PEA and PEC also work with the Executor through the `qiskit-mitigation` package, twirling through samplomatic's boxing, and DD through Qiskit's scheduling passes
 
    The primitive in the code is a starting point, not a constraint: the Executor returns raw samples, so an Estimator or Sampler workload can move to it (Phase 2).
@@ -68,6 +93,8 @@ Check `$ARGUMENTS` first. If the researcher has already provided enough context 
    - Noise learning phase is not acceptable (time-sensitive execution)
    - Dynamic circuits (mid-circuit measurement or classical feed-forward)
 
+**Dynamic circuits with the Estimator.** Neither the client-side nor the server-side Estimator supports dynamic circuits (conditional operations such as `if_test`). On `qiskit-ibm-runtime` 0.52.1 the client-side Estimator rejects them even at `resilience_level=0` (`TranspilerError: 'if_else' is not supported`). If an Estimator workload has a dynamic circuit, tell the researcher, and ask whether to use the Sampler instead, with the expectation values computed from the counts in post-processing. Don't continue with the Estimator. If the researcher agrees, run Phases 2–5 for the Sampler; Step 4a then leaves no gate twirling, no measurement twirling and no DD option (see its dynamic-circuit rule).
+
 **Unstated goal.** If the researcher gives no goal, infer one from the code and proceed rather than stopping to ask. A coarse `precision` or an optimizer loop indicates cost-effective accuracy. State the assumption in the output.
 
 **Workloads with more than one primitive.** If the workload uses several primitives (for example, an Estimator optimization loop followed by a final Sampler run), run Phases 2–5 once per stage and give one recommendation per stage.
@@ -76,7 +103,7 @@ Check `$ARGUMENTS` first. If the researcher has already provided enough context 
 - Judge mitigation in the loop by whether it preserves the ranking of parameter points (Spearman ρ against the ideal values on a few points), not only by MAE.
 - Reserve high-overhead techniques (ZNE, PEA, PEC) for a single final evaluation at the optimum.
 - When the spread of each evaluation is the limiting factor, a smaller `precision` (more shots) improves results more than adding ZNE.
-- When verifying a loop (Phase 4.5), test only `rl0`, `trex` and `trex_twirl` at one precision. Leave ZNE out of the test unless the workload has a final Estimator evaluation at the optimum; testing it in the loop only confirms a rule already decided, at the highest local runtime.
+- When verifying a loop with Method C (Phase 4.5), test only `rl0`, `trex` and `trex_twirl` at one precision. Leave ZNE out of the test unless the workload has a final Estimator evaluation at the optimum; testing it in the loop only confirms a rule already decided, at the highest local runtime. Any other grey area in the loop, such as one about DD, goes through its own method from the Step 4.5b table, or to Open questions if none fits.
 
 ---
 
@@ -84,13 +111,18 @@ Check `$ARGUMENTS` first. If the researcher has already provided enough context 
 
 Transpile the workload for the target backend, or its `Fake*` counterpart, and report the following. These are simulator-only checks and need no confirmation.
 
-Run `scripts/inspect_isa.py` on a `RuntimeEncoder` JSON file of `(isa_circuit, isa_observable)` tuples (see the script docstring) instead of writing a new script. One call reports every item below: gate names and fractional gates, two-qubit count and depth against the per-qubit gate count (flagging serialized commuting terms), unique layers, idle fraction and windows against T2, the estimated QPU time per technique (pass `--shots` and `--rep-delay` to match the workload), and with `--neat` the signal strength. `--save-cpubs` saves the Clifford PUBs the same way for Phase 4.5. Use the code below only for checks the script doesn't cover.
+Run `scripts/inspect_isa.py` on a `RuntimeEncoder` JSON file of `(isa_circuit, isa_observable)` tuples (see the script docstring) instead of writing a new script. One call reports most items below: gate names and fractional gates, two-qubit count and depth against the per-qubit gate count (flagging serialized commuting terms), unique layers, idle fraction and windows against T2, the estimated QPU time per technique (pass `--shots` and `--rep-delay` to match the workload), and with `--neat` the signal strength. `--save-cpubs` saves the Clifford PUBs the same way for Phase 4.5. Two checks are not in the script: the saving from fractional gates (transpile again without `use_fractional_gates` and compare gate counts and duration by hand), and the twirling-strategy effect on the unique-layer count. Use the code below only for checks the script doesn't cover.
 
 - **Two-qubit gate count and depth**, compared with a reasonable minimum for the connectivity. For example, one layer of ZZ terms on heavy-hex needs a two-qubit depth of about 2 × the number of edge colors. A depth far above the largest number of two-qubit gates on any one qubit usually means commuting terms are applied in an order that serializes them (for example `QAOAAnsatz` or `PauliEvolutionGate` with terms in edge-list order). Sorting the terms by edge color (`rx.graph_misra_gries_edge_color`, or `rx.graph_bipartite_edge_color` on bipartite graphs) fixes it.
-- **Fractional gates.** List the gate names in the ISA circuit and note whether it contains `rx` or `rzz` from a backend loaded with `use_fractional_gates=True`. Phase 4a matches this against each capability page's `avoid_when`. The two gates are not equivalent: with the client-side Estimator/Sampler or the Executor, gate twirling supports `rx` with any twirling group, but `rzz` only with `twirling.group="local_pauli"`. PEA and PEC with `rzz` also need the Executor with `inject_noise_site="before"`, since noise injected after an `rzz` layer fails on the Estimator (see the "Fractional gates" section of `pauli-twirling.md`, `zne-pea.md` and `pec.md`). Twirling `rzz` is relatively untested: when a recommended technique twirls `rzz`, warn the researcher in the output and in Open questions. Also count what fractional gates save over the non-fractional transpile (gate count, duration). If the saving is small (for example, they only replace single-qubit `rx` rotations), ask the researcher whether fractional gates are required before running any Phase 4.5 verification, since the answer changes which techniques are eliminated.
-- **Unique entangling layers.** This is the number of noise-learning experiments PEA or PEC would need. Learning takes about **1 minute of QPU time per unique layer** with the `NoiseLearnerV3` defaults (32 randomizations × 128 shots per randomization), so report the estimated learning time as the unique-layer count in minutes. More randomizations or shots per randomization lengthen it.
+- **Fractional gates.** List the gate names in the ISA circuit and note whether it contains `rx` or `rzz` from a backend loaded with `use_fractional_gates=True`. Step 4a matches this against each capability page's `avoid_when`. What fractional gates allow depends on the primitive and the gate:
+  - **Gate twirling:** with the client-side Estimator/Sampler or the Executor, `rx` twirls with any twirling group, and `rzz` only with `twirling.group="local_pauli"`. The server-side primitives can't twirl any fractional gate.
+  - **Gate-folding ZNE:** IBM's feature-compatibility table lists any fractional gate as incompatible with it on the client-side Estimator, which also rules out `resilience_level=2` there (see `zne-gate-folding.md`). On the server-side `EstimatorV2` and the Executor (`qiskit-mitigation`), folding runs with fractional gates but leaves `rzz` unfolded. If the circuit has `rzz`, tell the researcher that its noise may not be amplified correctly, so the extrapolation can under-correct, and ask whether to keep gate folding as a candidate.
+  - **PEA and PEC:** with `rzz` they need the Executor with `inject_noise_site="before"`, since noise injected after an `rzz` layer fails on the client-side Estimator. IBM's table lists the pair as supported there with `local_pauli`, but it still failed on 0.52.1 (see the "Fractional gates" section of `zne-pea.md` and `pec.md`). Mention that discrepancy if it affects the recommendation.
+
+  Twirling `rzz` is relatively untested: when a recommended technique twirls `rzz`, warn the researcher in the output and in Open questions. Also count what fractional gates save over the non-fractional transpile (gate count, duration). If the saving is small (for example, they only replace single-qubit `rx` rotations), ask the researcher whether fractional gates are required before running any Phase 4.5 verification, since the answer changes which techniques are eliminated.
+- **Unique entangling layers.** This is the number of noise-learning experiments PEA or PEC would need. Learning takes about **1 minute of QPU time per unique layer** with the learner defaults (32 randomizations × 128 shots per randomization, the same for `NoiseLearnerV3` and the server-side `NoiseLearner`), so report the estimated learning time as at least the unique-layer count in minutes. More randomizations or shots per randomization lengthen it.
   - With `>= 0.50.0`: set the PEA or PEC option first (`find_unique_layers` returns no layers otherwise), then call `estimator.find_unique_layers(pubs)`. The result depends on `twirling.strategy` (see `pauli-twirling.md`).
-  - Any version: count distinct sets of two-qubit-gate qubit pairs per DAG layer. This count does not include the effect of the twirling strategy.
+  - Any version: count distinct sets of two-qubit-gate qubit pairs per DAG layer. This count, which `inspect_isa.py` reports, ignores the twirling strategy, so it is a lower bound; on `>= 0.50.0`, use `find_unique_layers` for the exact count.
     ```python
     from qiskit.converters import circuit_to_dag
 
@@ -104,12 +136,13 @@ Run `scripts/inspect_isa.py` on a `RuntimeEncoder` JSON file of `(isa_circuit, i
                 layers.add(pairs)
         return len(layers)
     ```
-- **Estimated QPU time.** IBM Quantum Compute Service [usage](https://quantum.cloud.ibm.com/docs/en/guides/estimate-job-run-time) is the time the QPU is locked for the workload. QPU time is not the dollar cost. Usage is tracked in [resource units](https://quantum.cloud.ibm.com/docs/en/guides/plans-overview#resource-units) (1 RU = 1 minute of QPU time for standard QPU workloads), and what an RU costs depends on the researcher's plan, which this skill doesn't know. So report QPU time in seconds or minutes, never as a price. In session mode, usage is the wall-clock time the session stays active, so idle time between jobs also counts.
+- **Estimated QPU time.** IBM Quantum Compute Service [usage](https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/estimate-job-run-time) is the time the QPU is locked for the workload. QPU time is not the dollar cost. Usage is tracked in [resource units](https://quantum.cloud.ibm.com/docs/en/ibm-quantum-platform/plans-overview#resource-units) (1 RU = 1 minute of QPU time for standard QPU workloads), and what an RU costs depends on the researcher's plan, which this skill doesn't know. So report QPU time in seconds or minutes, never as a price. In session mode, usage is the wall-clock time the session stays active, so idle time between jobs also counts.
   - `inspect_isa.py` applies the guide's local estimate for one parameter point, per technique. Pass `--shots` ≈ `1 / precision²` and `--rep-delay` if the workload sets it.
   - Multiply by the number of parameter points, and in an optimization loop by the expected iteration count.
-  - For PEC, multiply the printed per-γ² time by the actual γ² (from noise learning, or from `compute_local_scales` for PEC+SLC). For post-selection, multiply the shots by 1 / kept fraction.
+  - For PEC, multiply the printed per-γ² time by min(γ², `max_overhead`), with γ² from noise learning (or from `compute_local_scales` for PEC+SLC). When γ² exceeds `max_overhead` (default 100), say that the shots are capped and the precision is lower than requested. For post-selection, multiply the shots by 1 / kept fraction.
+  - For techniques the script doesn't price: DD adds no shots, so give the no-mitigation time. M3 adds only its calibration circuits, so give the no-mitigation time plus a small calibration cost. For OBP or PNA, rerun `inspect_isa.py` with the backpropagated or noise-mitigating observable, since the extra measurement bases are the cost. Where no figure can be derived, write "not estimated" and the reason.
   - Noise learning for PEA and PEC runs once per set of unique layers and can be reused across jobs on the same circuit structure.
-  - The estimate excludes server-side work such as TREX calibration circuits. On plans that support it, a [dry-run job](https://quantum.cloud.ibm.com/docs/en/guides/dry-run-jobs) (`run(..., dry_run=True)` then `job.usage()`) reports the exact usage without using QPU time. Suggest it in Open questions when the estimate decides the recommendation. For the dollar cost or remaining allocation, point the researcher to [View the cost](https://quantum.cloud.ibm.com/docs/en/guides/view-cost).
+  - The estimate excludes TREX calibration circuits. On plans that support it, a [dry-run job](https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/dry-run-jobs) (`run(..., dry_run=True)` then `job.usage()`) reports the exact usage without using QPU time. Suggest it in Open questions when the estimate decides the recommendation. For the dollar cost or remaining allocation, point the researcher to [View the cost](https://quantum.cloud.ibm.com/docs/en/ibm-quantum-platform/view-cost).
 - **Idle structure.** Measure idle fraction and window durations as described in the dynamical-decoupling page, Validation step 1.
 - **Signal strength (Estimator).** Use NEAT (`qiskit_ibm_runtime.debug_tools.Neat`): convert the PUBs to Clifford form with `to_clifford`, then compare `ideal_sim` with `noisy_sim`.
   - Report the fraction of each observable's ideal value that survives the noise.
@@ -124,25 +157,25 @@ If depth is far above the minimum, look for a structural cause before recommendi
 
 ### Phase 2: Read the capability registry
 
-Read the file at `.claude/skills/select-error-mitigation/registry.yaml`.
+Read `registry.yaml` in this skill's directory. Every `path` in it is relative to that directory.
 
 This is the authoritative index of all available error mitigation and suppression capabilities. Each entry has:
 - `id` — the capability identifier (matches the filename of the full definition page)
 - `primitive` — list of supported primitives: `estimator`, `sampler`, `executor`
 - `overhead_class` — `none`, `low`, `medium`, `high`, or `exponential`
 - `estimate_bias` — `unbiased`, `reduced-bias`, or `not-applicable`
-- `resilience_level` — the resilience level that activates this technique, or `null` for manual-only
+- `resilience_level` — the lowest Estimator resilience level that turns this technique on (each level includes the ones below), or `null` if no level does, so it is set through options or code
 - `path` — path to the full capability definition page (or an external URL)
 - `external` / `external_package` — present if the capability always requires an external addon
 - `executor_package` — a package needed only when the capability is used with the Executor (`qiskit-mitigation`)
 
-**Coarse filter:** From the registry, retain entries where the researcher's chosen primitive appears in the `primitive` list. Also retain every entry that lists `executor`, whatever primitive the code uses: the Executor returns raw per-shot samples, from which expectation values or distributions can be computed, so any Estimator or Sampler workload can move to it. Mark these entries "needs the Executor" and weigh the workflow change (`QuantumProgram`, samplomatic boxing, own post-processing) as a cost in Step 4b. Discard all others. Also discard entries with `external: true` that the researcher has not explicitly asked about, unless no in-repo option satisfies their goal.
+**Coarse filter:** From the registry, retain entries where the researcher's chosen primitive appears in the `primitive` list. Also retain every entry that lists `executor`, whatever primitive the code uses: the Executor returns raw per-shot samples, from which expectation values or distributions can be computed, so any Estimator or Sampler workload can move to it. Mark the entries kept only for this reason (their `primitive` list doesn't include the workload's primitive) "needs the Executor" and weigh the workflow change (`QuantumProgram`, samplomatic boxing, own post-processing) as a cost in Step 4b. Discard all others. Also discard entries with `external: true` that the researcher has not explicitly asked about, unless no in-repo option satisfies their goal.
 
 ---
 
 ### Phase 3: Read the relevant capability pages
 
-For each capability that survived the coarse filter, read its full definition page at the path listed in the registry. These are the files in `.claude/skills/select-error-mitigation/`.
+For each capability that survived the coarse filter, read its full definition page at the path listed in the registry (relative to this skill's directory).
 
 From each page's frontmatter, extract:
 - `use_when` — list of conditions where this technique is appropriate
@@ -153,12 +186,12 @@ From each page's frontmatter, extract:
 - `overhead_class`, `estimate_bias`, `requires_noise_learning`, `requires_hardware`
 
 Also note the `## Configuration` section of each page body. It shows which options turn the technique on, but its code was written against one `qiskit-ibm-runtime` version and can go stale. Before writing code, read the current API references for the Estimator and Sampler primitives and their options, and treat those as the source of truth for class names, import paths, option names and allowed values:
-- If the **qiskit-docs MCP server** is connected, use `search_docs_tool` to find the pages and `get_page_tool` to read them. With `>= 0.50.0`, start with `api/qiskit-ibm-runtime/executor-estimator` and `api/qiskit-ibm-runtime/executor-sampler` and the `options-models-*` option pages they link to. With an older version, read the server-side `EstimatorV2`/`SamplerV2` and options pages for that version.
+- If the **qiskit-docs MCP server** is connected, use `search_docs_tool` to find the pages and `get_page_tool` to read them. For the client-side primitives, start with `api/qiskit-ibm-runtime/executor-estimator` and `api/qiskit-ibm-runtime/executor-sampler` and the `options-models-*` option pages they link to. For the server-side primitives, read the server-side `EstimatorV2`/`SamplerV2` and `options-*` pages for the installed version.
 - Otherwise, read the same pages from the [qiskit-ibm-runtime API reference](https://quantum.cloud.ibm.com/docs/en/api/qiskit-ibm-runtime).
 - For an Executor workload that uses `qiskit-mitigation`, also read its API reference and the guide linked from the capability page's "With the Executor" section.
 - Read the reference for the version found in Phase 0. Where the reference and a capability page disagree, follow the reference and mention the discrepancy in your output.
 
-Also read the feature-compatibility section for the primitive in use: [Estimator](https://quantum.cloud.ibm.com/docs/en/guides/estimator-options.md#feature-compatibility) or [Sampler](https://quantum.cloud.ibm.com/docs/en/guides/sampler-options.md#feature-compatibility). The capability pages' `avoid_when` and `incompatible_with` should already contain every pair it lists. If the table lists a restriction the pages don't, follow the table, mention it in your output, and suggest adding it to the page.
+Also read the feature-compatibility section for the primitive in use: [Estimator](https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/estimator-options.md#feature-compatibility) or [Sampler](https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/sampler-options.md#feature-compatibility). The capability pages' `avoid_when` and `incompatible_with` should already contain every pair it lists. If the table lists a restriction the pages don't, follow the table, mention it in your output, and suggest adding it to the page.
 
 ---
 
@@ -167,7 +200,12 @@ Also read the feature-compatibility section for the primitive in use: [Estimator
 **Step 4a — Hard elimination.**
 For each candidate capability, check every `avoid_when` condition against the researcher's context. If any condition matches, eliminate the capability entirely. Do not suggest eliminated capabilities as alternatives.
 
-One rule applies across pages: on the Executor, a dynamic circuit (conditional operations) eliminates every technique that relies on samplomatic boxing, because samplomatic does not support dynamic circuits. That covers gate twirling, TREX, gate-folding ZNE, PEA and PEC through `qiskit-mitigation`, PEC+SLC and PNA. Dynamical decoupling remains, inserted by hand (see `dynamical-decoupling.md`).
+One rule applies across pages: a dynamic circuit (conditional operations) eliminates every technique that relies on samplomatic, because samplomatic does not support dynamic circuits. The client-side primitives (`>= 0.50.0`) build on samplomatic too:
+- **Executor:** gate twirling, TREX, gate-folding ZNE, PEA and PEC through `qiskit-mitigation`, PEC+SLC and PNA are eliminated.
+- **Client-side Sampler:** gate twirling, measurement twirling and the `dynamical_decoupling` option are eliminated.
+- **Estimator:** can't run the circuit at all (Phase 1, "Dynamic circuits with the Estimator").
+
+Dynamical decoupling inserted by hand remains, and so do post-selection and M3, which don't twirl (see `dynamical-decoupling.md`).
 
 **Step 4b — Fit scoring.**
 For each remaining capability, count how many `use_when` conditions match the researcher's context. This is the fit score. Higher is better.
@@ -179,9 +217,13 @@ Most Estimator and Executor workloads benefit from combining multiple techniques
 
 1. For Estimator or Executor: select the highest-fit technique that addresses gate errors (ZNE variants or PEC). This is the primary technique.
 2. For Estimator or Executor: add TREX if it was not eliminated (it handles readout errors at low cost and is compatible with all gate-error techniques).
-3. For Estimator, Sampler or Executor: add the suppression techniques (dynamical decoupling, Pauli twirling) that survived Step 4a if the circuit has idle periods. For twirling, choose `strategy` per `pauli-twirling.md`: the default `"active-accum"` harms circuits with many sequential entangling layers. On the Executor, apply DD after twirling. On a dynamic circuit with conditional operations, insert DD by hand, preferably with stretch (see `dynamical-decoupling.md`).
-4. For Sampler or Executor: add post-selection (`postselection-non-markovian.md`) only if it survived Step 4a and the shot budget covers the discarded shots. Its overhead is 1 / kept fraction. It stacks with the gate-error technique from rule 1, but on the Executor the mask goes through `executor_expectation_values(postselect_mask=...)`, not a `qiskit-mitigation` task's `postprocess` (see the page's Composability section).
-5. Verify the stack: for every pair of techniques in the stack, confirm neither appears in the other's `incompatible_with` list.
+3. For Estimator, Sampler or Executor: add the suppression techniques that survived Step 4a, each by its own criterion:
+   - **Dynamical decoupling:** add it if the circuit has idle periods. On the Executor, apply DD after twirling. On a dynamic circuit with conditional operations, insert DD by hand, preferably with stretch (see `dynamical-decoupling.md`).
+   - **Pauli twirling:** add it when a `use_when` condition matches, and always when the primary technique from rule 1 is ZNE (either amplifier) or PEC, which rely on Pauli-channel noise. Gate twirling is a prerequisite of PEA, which turns it on itself. Choose `strategy` per `pauli-twirling.md`: the default `"active-accum"` harms circuits with many sequential entangling layers.
+4. For Sampler or Executor: add post-selection (`postselection-non-markovian.md`) only if it survived Step 4a and the shot budget covers the discarded shots. Its overhead is 1 / kept fraction. On the Executor it stacks with the gate-error technique from rule 1, but the mask goes through `executor_expectation_values(postselect_mask=...)`, not a `qiskit-mitigation` task's `postprocess` (see the page's Composability section).
+5. Verify the stack against itself and against the workload as composed:
+   - For every pair of techniques in the stack, confirm neither appears in the other's `incompatible_with` list.
+   - Recheck every member's `avoid_when` and its non-capability `incompatible_with` entries (`stretches`, `fractional-rzz`, `fractional-gates`) against the composed stack. Rules 3 and 4 can add features that Step 4a never saw. For example, stretch-based DD (rule 3, dynamic circuits) conflicts with gate twirling set through the Estimator or Sampler options, which the server-side Sampler still applies outside conditional blocks: use DD without stretch, or drop the twirling.
 
 **Step 4d — Prerequisite check.**
 For every technique in the final stack, verify that all `prerequisites` are met given the researcher's context. Flag any that are uncertain.
@@ -200,11 +242,11 @@ A candidate technique is a grey area if either:
 If no candidate is a grey area, skip straight to Phase 5.
 
 **Step 4.5b — Pick the verification method, then run it.**
-Read `.claude/skills/select-error-mitigation/verification.md` for how to run each method. Using the wrong method gives a confident but meaningless result:
+Read `verification.md` for how to run each method. Using the wrong method gives a confident but meaningless result:
 
 | Grey-area technique | Method |
 |---|---|
-| TREX, gate-folding ZNE, twirling, resilience level (Estimator or Sampler) | With `>= 0.50.0`: **C — local testing mode**. The client-side primitives apply the real technique locally, so no custom emulation is needed. **C1** statevector runs the real circuit, but only on a ≤~30-qubit backend. **C2** `AerSimulator(method="stabilizer")` runs a Clifford version of the circuit at any width. With `< 0.50.0`: **A**, and recommend upgrading (Phase 0) |
+| TREX, gate-folding ZNE, twirling (cost and `strategy` only), resilience level (Estimator or Sampler) | With `>= 0.50.0`: **C — local testing mode**. C's noise models have no coherent error, so it can't show whether twirling helps; carry that question to Open questions as a hardware comparison. The client-side primitives apply the real technique locally, so no custom emulation is needed. **C1** statevector runs the real circuit, but only on a ≤~30-qubit backend. **C2** `AerSimulator(method="stabilizer")` runs a Clifford version of the circuit at any width. With `< 0.50.0`: **A**, and recommend upgrading (Phase 0) |
 | PEA or PEC (Estimator) | **A — custom emulation** on NEAT's Clifford circuit and Pauli noise model, in any version. With `>= 0.50.0`, run the competing gate-folding side of a fold-vs-PEA comparison through Method C2 on the same Clifford circuit and noise model |
 | TREX, gate-folding ZNE, PEA or PEC on an Executor workload (`qiskit-mitigation`) | **D — local Executor run**: the `qiskit-mitigation` tasks run on an `AerSimulator` with an injected layer noise model. For PEA/PEC on an Estimator workload, D is an alternative to A that runs a real PEA/PEC implementation (`qiskit-mitigation`'s, not the Estimator's) instead of a hand-written emulation |
 | Dynamical decoupling, or any coherent-error question | **B — small density-matrix patch** with a coherent-noise model. A, C and D are all blind to DD |
@@ -212,7 +254,7 @@ Read `.claude/skills/select-error-mitigation/verification.md` for how to run eac
 
 For C1 on an Estimator workload, run `scripts/verify_c1.py` on the logical circuit and observable. For C2, run `scripts/verify_c2.py` on the Clifford PUBs saved in Phase 1.5. Don't write new scripts for either. Launch the run in the background and continue with the Phase 5 option-path checks while it runs.
 
-For either runner, run only the configurations that resolve the grey area, plus `rl0` as the baseline; pass `--fractional` only when the circuit has fractional `rzz` gates, which makes the twirled configurations use `twirling.group="local_pauli"` (an `rx`-only circuit twirls with the default group). Add other noise-factor grids only if the default (1, 3, 5) result is inconclusive.
+For either runner, run only the configurations that resolve the grey area, plus `rl0` as the baseline; pass `--fractional` only when the circuit has fractional `rzz` gates, which makes the twirled configurations use `twirling.group="local_pauli"` (an `rx`-only circuit twirls with the default group). With any fractional gates, treat a `zne` result as a comparison only, since gate-folding ZNE is not supported with fractional gates on the client-side Estimator. Add other noise-factor grids only if the default (1, 3, 5) result is inconclusive.
 
 If no method fits (e.g. PEC+SLC or PNA on the Executor, post-selection, or SamplerV2 on `qiskit-ibm-runtime < 0.50.0`), carry the grey area into Phase 5's Open Questions and rely on the Phase 4 scoring.
 
@@ -248,7 +290,7 @@ If any technique requires a noise learning phase or an external package, state t
 
 #### Resilience level shortcut (Estimator only)
 
-If the recommended stack maps cleanly to a resilience level (0, 1, or 2), state this. Otherwise note that manual options are required.
+If the recommended stack maps cleanly to a resilience level (0, 1, or 2), state this. Otherwise note that manual options are required. Level 2 turns on TREX, gate-folding ZNE and gate twirling, so it is not an option for a circuit with fractional gates on the client-side Estimator (gate folding is incompatible with them) or on the server-side `EstimatorV2` (gate twirling rejects them).
 
 #### Alternative
 
@@ -258,9 +300,9 @@ Describe one alternative configuration that trades a significant dimension (e.g.
 
 Produce a minimal, runnable Python code snippet implementing the recommended configuration. Rules:
 - Choose the techniques and options from the capability pages, but take the syntax (imports, class names, option paths, allowed values) from the API references read in Phase 3, not from the pages' `## Configuration` code. Do not invent parameters that appear in neither.
-- Use the primitive classes for the installed version (Phase 0).
+- Use the primitive implementation found in Phase 0, with an explicit import path (`qiskit_ibm_runtime.executor_estimator` for the client-side Estimator), not the top-level name, whose meaning changed at 0.52.0.
 - Include the primitive initialization, relevant options, and a placeholder `estimator.run(...)` or equivalent call.
-- For Executor-based techniques, use the `QuantumProgram` / `Executor` pattern from the capability page. Note that Executor has no built-in mitigation options — all technique configuration is in the circuit boxing and post-processing steps. For TREX, gate-folding ZNE, PEA and PEC, that means the `qiskit-mitigation` tasks (each page's "With the Executor" section).
+- For Executor-based techniques, use the `QuantumProgram` / `Executor` pattern from the capability page. Note that Executor has no built-in mitigation options — all technique configuration is in the circuit boxing, circuit passes such as DD, and post-processing steps. For TREX, gate-folding ZNE, PEA and PEC, that means the `qiskit-mitigation` tasks (each page's "With the Executor" section).
 - If the technique is from an external addon, include the `pip install` command.
 
 **Validate the option paths and the PUB before presenting.** The mitigation config is only half the scaffold; a job also fails if the PUB is malformed, and that failure has nothing to do with the technique choice. Two things are cheap to check against the fake backend and worth checking:
@@ -291,7 +333,7 @@ Always end with this section, so the researcher can see how the recommendation w
 | e.g. PEC | Eliminated | ~3 s × γ² + 5 min learning | `avoid_when`: shot budget is limited | Decision matrix |
 
 - **Verdict** is one of: Selected, Alternative, Not selected (survived Step 4a but lost on fit score, verification or composability), or Eliminated (an `avoid_when` matched or a prerequisite was unmet).
-- **Est. QPU time** is the Phase 1.5 estimate for the whole workload (the script reports one parameter point; multiply by the parameter points and loop iterations) with that technique alone added to the base circuits, with noise learning listed separately. Give it for every row, including eliminated ones, so the researcher can compare the QPU time of each option.
+- **Est. QPU time** is the Phase 1.5 estimate for the whole workload (the script reports one parameter point; multiply by the parameter points and loop iterations) with that technique alone added to the base circuits, with noise learning listed separately. Give it for every row, including eliminated ones, so the researcher can compare the QPU time of each option. Use the Phase 1.5 rules for techniques the script doesn't price, and write "not estimated" with the reason where none applies; never invent a figure.
 - **Reason** cites the specific `use_when` or `avoid_when` condition, the incompatibility, or the verification numbers. Each reason must be specific to this workload; never use a generic description of the technique.
 - **Decided by** names the decision matrix, the verification method that ran (A, B, C1, C2, D), or "not measurable by this method" (Step 4.5d), so the researcher can tell which choices were tested and which rest on scoring alone.
 

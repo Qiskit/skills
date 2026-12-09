@@ -32,9 +32,9 @@ a recommendation, not parsed for selection logic.
 
 **Allowed `category` values:**
 - `baseline` — no mitigation (reference point)
-- `error-suppression` — reduces noise before/during execution; works on both primitives
-- `expectation-value-mitigation` — expectation-value mitigation; built into EstimatorV2, and available for the Executor through `qiskit-mitigation` where the page sets `primitive_executor: true`
-- `sampling-mitigation` — post-processing for SamplerV2 only
+- `error-suppression` — reduces noise before/during execution; works on the Estimator, the Sampler and the Executor
+- `expectation-value-mitigation` — mitigates expectation values, through the Estimator options, through `qiskit-mitigation` on the Executor (where the page sets `primitive_executor: true`), or through an addon package (PEC+SLC, OBP, PNA)
+- `sampling-mitigation` — post-processing of Sampler results (bitstrings or counts)
 - `post-selection` — discards shots that fail a check; needs per-shot results (Sampler or Executor)
 
 ---
@@ -43,11 +43,11 @@ a recommendation, not parsed for selection logic.
 
 | Field | Type | Description |
 |---|---|---|
-| `primitive_estimator` | bool | Works with EstimatorV2 |
-| `primitive_sampler` | bool | Works with SamplerV2 |
+| `primitive_estimator` | bool | Works with the Estimator (server- or client-side) |
+| `primitive_sampler` | bool | Works with the Sampler (server- or client-side) |
 | `primitive_executor` | bool | Works with the Executor primitive (directed execution model) |
 
-The **Executor primitive** (`qiskit_ibm_runtime.Executor`) is a distinct Qiskit Runtime primitive currently in beta. Unlike Estimator and Sampler, it has no built-in error suppression or mitigation — all mitigation is expressed explicitly via circuit annotations (`samplomatic`) and post-processing. It takes a `(template circuit, samplex)` pair via `QuantumProgram`, generates and binds parameter values on the server side, and returns raw `QuantumProgramResult` objects. Capabilities that set `primitive_executor: true` require the `samplomatic` package and follow the [directed execution model](/docs/guides/directed-execution-model) workflow rather than the standard options interface. See also: `NoiseLearnerV3` (used instead of `NoiseLearner` in directed execution model workflows). The `qiskit-mitigation` package builds Executor programs for TREX, gate-folding ZNE, PEA and PEC (`MitigationTask`, `TREX`, `GateFolding`, `PEA`, `PEC`); a capability page that supports this sets `primitive_executor: true`, and the registry lists the package as `executor_package`.
+The **Executor primitive** (`qiskit_ibm_runtime.Executor`) is a distinct Qiskit Runtime primitive currently in beta. The client-side Estimator and Sampler (`qiskit-ibm-runtime >= 0.50.0`) are built on it, so a samplomatic or Executor restriction a page states also applies to them (SKILL.md Phase 0). Unlike the Estimator and Sampler, it has no built-in error suppression or mitigation — all mitigation is expressed explicitly via circuit annotations (`samplomatic`) and post-processing. It takes a `(template circuit, samplex)` pair via `QuantumProgram`, generates and binds parameter values on the server side, and returns raw `QuantumProgramResult` objects. Capabilities that set `primitive_executor: true` require the `samplomatic` package and follow the [directed execution model](https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/directed-execution-model) workflow rather than the standard options interface. See also: `NoiseLearnerV3` (used instead of `NoiseLearner` in directed execution model workflows). The `qiskit-mitigation` package builds Executor programs for TREX, gate-folding ZNE, PEA and PEC (`MitigationTask`, `TREX`, `GateFolding`, `PEA`, `PEC`); a capability page that supports this sets `primitive_executor: true`, and the registry lists the package as `executor_package`.
 
 **Registry `primitive` list values:** `estimator`, `sampler`, `executor`
 
@@ -79,9 +79,9 @@ The **Executor primitive** (`qiskit_ibm_runtime.Executor`) is a distinct Qiskit 
 **`overhead_class` definitions:**
 - `none` — no additional shots or circuits
 - `low` — small number of calibration circuits; linear overhead
-- `medium` — ~3× shot overhead at default settings
+- `medium` — a few times the shots of the unmitigated run: ZNE's ~3× at default settings, or a workload-dependent factor of similar size, such as the extra measurement bases of OBP or PNA
 - `high` — significant overhead (noise learning + multiple amplified runs, or discarding most shots, as in post-selection)
-- `exponential` — overhead scales exponentially with circuit depth/γ
+- `exponential` — overhead scales exponentially with circuit depth (γ², as in PEC and PEC+SLC)
 
 ---
 
@@ -89,8 +89,8 @@ The **Executor primitive** (`qiskit_ibm_runtime.Executor`) is a distinct Qiskit 
 
 | Field | Type | Description |
 |---|---|---|
-| `resilience_level_activation` | int or null | Resilience level that enables this technique; `null` = manual only |
-| `api_class` | string | Fully qualified Python class name for the relevant options |
+| `resilience_level_activation` | int or null | Lowest Estimator resilience level that turns this technique on (each level includes the ones below it); `null` = no resilience level turns it on, so it is set through options or code |
+| `api_class` | string | Fully qualified Python class name for the relevant options, or the entry-point function for an addon |
 | `api_guide` | string | Doc path to the API reference or guide section |
 
 ---
@@ -113,11 +113,11 @@ narrative sentences with embedded caveats; those belong in the body prose.
 
 | Field | Type | Description |
 |---|---|---|
-| `compatible_with` | list[capability_id] | Capabilities that work alongside this one |
-| `incompatible_with` | list[capability_id] | Capabilities that cannot be used in the same job |
+| `compatible_with` | list[capability_id] | Capabilities that work alongside this one. `[any]` (the no-mitigation baseline only) means every capability |
+| `incompatible_with` | list[capability_id] | Capabilities, or hardware features such as `stretches` (see Naming conventions), that cannot be used in the same job |
 | `notes_composability` | string | Optional prose note on composability nuances |
 
-**Source of truth for incompatibilities:** the feature-compatibility section for the primitive: [Estimator](https://quantum.cloud.ibm.com/docs/en/guides/estimator-options.md#feature-compatibility) or [Sampler](https://quantum.cloud.ibm.com/docs/en/guides/sampler-options.md#feature-compatibility).
+**Source of truth for incompatibilities:** the feature-compatibility section for the primitive: [Estimator](https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/estimator-options.md#feature-compatibility) or [Sampler](https://quantum.cloud.ibm.com/docs/en/ibm-quantum-compute/sampler-options.md#feature-compatibility).
 
 ---
 
@@ -126,6 +126,7 @@ narrative sentences with embedded caveats; those belong in the body prose.
 | Field | Type | Description |
 |---|---|---|
 | `references` | list[string] | Academic references supporting the technique |
+| `related_docs` | list[{title, url, type}] | Documentation pages; `type` is `guide`, `tutorial`, `api-reference` or `external` |
 
 ---
 
@@ -136,7 +137,7 @@ narrative sentences with embedded caveats; those belong in the body prose.
 3. `## When not to use` — prose expansion of `avoid_when` with explanation
 4. `## Trade-offs` — structured table (see template below)
 5. `## Configuration` — minimal code example using real API surface, checked against a named `qiskit-ibm-runtime` version. The selection agent treats it as a pointer to the options involved and takes the exact syntax from the current Estimator/Sampler API reference, so keep the example short and state the version it was checked against.
-6. `## Validation` *(optional)* — how to empirically confirm this technique helps a given workload before committing to it, when the `use_when`/`avoid_when` conditions leave a genuine grey area. Name the correct verification method (NEAT gate-error proxy vs. small density-matrix patch vs. local testing mode with mitigation applied, `qiskit-ibm-runtime >= 0.50.0` — see `verification.md`) and any way a naive check would mislead for this technique. Include this section for techniques whose benefit is strongly workload-dependent (e.g. dynamical decoupling, the ZNE amplifier choice); omit it where the decision matrix is decisive.
+6. `## Validation` *(optional)* — how to empirically confirm this technique helps a given workload before committing to it, when the `use_when`/`avoid_when` conditions leave a genuine grey area. Name the correct verification method from the SKILL.md Step 4.5b table, which is authoritative: A (custom emulation on NEAT's Clifford circuit), B (small density-matrix patch), C1/C2 (local testing mode with mitigation applied, `qiskit-ibm-runtime >= 0.50.0`) or D (local Executor with `qiskit-mitigation`); see `verification.md` and any way a naive check would mislead for this technique. Include this section for techniques whose benefit is strongly workload-dependent (e.g. dynamical decoupling, the ZNE amplifier choice); omit it where the decision matrix is decisive.
 7. `## Composability` — prose note on what works with what and why
 
 ---
@@ -157,12 +158,14 @@ narrative sentences with embedded caveats; those belong in the body prose.
 
 - `capability_id` must match the filename (without `.md`): `zne-gate-folding.md` → `zne-gate-folding`
 - Use specific capability IDs for ZNE variants: `zne-gate-folding` and `zne-pea` are distinct entries
-- `incompatible_with` references in-docs capabilities only; hardware features like
-  `fractional-gates`, `fractional-rzz` (RZZ only; fractional RX is allowed) and `stretches`
-  are referenced by their common names. Fractional RZZ is not listed as incompatible with
-  gate twirling, PEA or PEC, since the client-side primitives and the Executor twirl it with
-  `twirling.group="local_pauli"` (PEA and PEC only on the Executor); the remaining
-  restrictions are in each page's `avoid_when`
+- `incompatible_with` lists capability IDs, plus hardware features by their common names
+  (`fractional-gates`, `fractional-rzz` for RZZ only, `stretches`). SKILL.md Step 4c rule 5
+  checks both kinds against the composed stack. Fractional gates are not listed as
+  incompatible with gate twirling, PEA or PEC, since the restriction depends on the
+  primitive: the client-side primitives and the Executor twirl RZZ with
+  `twirling.group="local_pauli"` (PEA and PEC with RZZ only on the Executor). Those
+  restrictions, and gate-folding ZNE's with fractional gates on the client-side Estimator,
+  are in each page's `avoid_when`
 
 ---
 
