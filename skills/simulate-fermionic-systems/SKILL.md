@@ -43,9 +43,9 @@ route calls for them (the SQD tooling, `qiskit-ibm-runtime`, etc), not up front.
 Have every script print the versions of `qiskit`, `qiskit-fermions` and `ffsim` at the top of its
 output (a development build reports `0.4.0.dev0+<sha>`; keep the full string). The package restricts
 Qiskit to a range that differs between releases, so check its requirements before you install or
-upgrade Qiskit. ffsim needs the `[ffsim]` extra, which is not available on native Windows; if the
-user hits that limit (fermionic simulation, exact checks), suggest the Windows Subsystem for Linux.
-Building operators, mapping and transpiling work natively.
+upgrade Qiskit. ffsim needs the `[ffsim]` extra. It supports native Windows from version 0.0.86 on;
+earlier releases install only on Linux and macOS, so on Windows make sure the environment gets
+0.0.86 or later.
 
 **Read the docs before writing code, and prefer the guides' recipes over improvising.** Each docs
 site has an `llms.txt` index, and its pages are served as markdown with their code blocks intact;
