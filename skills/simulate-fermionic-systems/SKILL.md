@@ -40,8 +40,8 @@ yourself unless the user asks; it compiles a Rust extension from source. Add oth
 route calls for them (the SQD tooling, `qiskit-ibm-runtime`, etc), not up front. Never use or mix in
 `qiskit-nature`: it is not actively developed and uses different conventions.
 
-Have every script print the versions of `qiskit`, `qiskit-fermions` and `ffsim` at the top of its
-output (a development build reports `0.4.0.dev0+<sha>`; keep the full string). The package restricts
+Have every script print the versions of `qiskit`, `qiskit-fermions` and, if it is installed, `ffsim`
+at the top of its output (a development build reports `0.4.0.dev0+<sha>`; keep the full string). The package restricts
 Qiskit to a range that differs between releases, so check its requirements before you install or
 upgrade Qiskit. ffsim needs the `[ffsim]` extra. It supports native Windows from version 0.0.86 on;
 earlier releases install only on Linux and macOS, so on Windows make sure the environment gets
@@ -168,9 +168,11 @@ interacting orbitals local. Rotate the integrals *and* the reference, **measure 
 small size (determinants for 99% of the weight, in both bases) before committing, and hand the
 solver the integrals in that same basis. The basis also decides which terms are cheap: one that
 delocalizes an on-site interaction turns one cheap term into many. It fixes the structure of the
-one-body part as well: a rotated basis typically makes it dense, which is the case where the
-orbital-rotation route pays off (see "One-body evolution"), and the rotation into that basis is
-itself an orbital rotation.
+one-body part as well. A one-body part the basis diagonalizes completely is only number operators,
+with no hopping left to evolve. When the interacting orbitals stay local, though, the couplings that
+remain (impurity to bath, say) typically become dense, which is the case where the orbital-rotation
+route pays off (see "One-body evolution"). The rotation into that basis is itself an orbital
+rotation.
 
 ## Circuit cost
 
@@ -288,8 +290,9 @@ if one covers the request.
    stabilizers), and what it needs from the layout.
 2. **Build the mapper from the images of the generators** with the framework's helpers, not by
    transforming whole operators. If the generator images satisfy the canonical anticommutation
-   relations, the mapper is correct for every operator built from them. For a tree, describe the
-   tree and let the framework compile it once.
+   relations, the mapper is a valid encoding for every operator built from them; whether it is the
+   intended mode-to-qubit assignment is a separate check (below). For a tree, describe the tree and
+   let the framework compile it once.
 3. **Validate at small size**, with asymmetric examples (symmetric ones hide index and direction
    mistakes):
    - the anticommutation relations of the images (the real correctness condition);
